@@ -1,0 +1,92 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "agent-file-graph",
+  "name": "Agent File Graph",
+  "version": "0.9.0",
+  "description": "Live graph of Orca agents, their tool calls and the files they read or change; files touched by several agents are highlighted.",
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.291"
+  },
+  "pluginApi": 1,
+  "main": "worker/main.mjs",
+  "contributes": {
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ],
+    "hooks": [
+      {
+        "event": "agent.tool.before",
+        "onError": "pass"
+      },
+      {
+        "event": "agent.tool.after",
+        "onError": "pass"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "tab",
+        "text": "Graph tab",
+        "icon": "layers",
+        "tooltip": "Open Agent Graph in an editor tab",
+        "command": "agentFileGraph.openTab"
+      }
+    ],
+    "panels": [
+      {
+        "id": "graph",
+        "title": "Agent Graph",
+        "icon": {
+          "path": "M6.5 12 a2 2 0 1 1 -4 0 a2 2 0 0 1 4 0 Z M12.7 6.5 a1.7 1.7 0 1 1 -3.4 0 a1.7 1.7 0 0 1 3.4 0 Z M12.7 17.5 a1.7 1.7 0 1 1 -3.4 0 a1.7 1.7 0 0 1 3.4 0 Z M6.5 12 c1.8 0 1.2 -5.5 2.8 -5.5 M6.5 12 c1.8 0 1.2 5.5 2.8 5.5 M12.7 6.5 c2.5 0 2.2 -3 5.3 -3 M12.7 6.5 c2.5 0 2.2 3 5.3 3 M12.7 17.5 c2.5 0 2.2 -3 5.3 -3 M12.7 17.5 c2.5 0 2.2 3 5.3 3 M20 3.5 h.01 M20 9.5 h.01 M20 14.5 h.01 M20 20.5 h.01",
+          "viewBox": "0 0 24 24",
+          "mode": "stroke"
+        },
+        "entry": "panel/index.html",
+        "whenHidden": "keep"
+      }
+    ],
+    "commands": [
+      {
+        "id": "agentFileGraph.openTab",
+        "title": "Agent File Graph: Open as tab"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "tab",
+        "title": "Agent Graph",
+        "extensions": [
+          ".graph"
+        ],
+        "entry": "panel/index.html",
+        "priority": "default",
+        "frame": "isolated"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "notifications:show"
+    },
+    {
+      "kind": "terminal:send"
+    }
+  ],
+  "icon": "assets/icon.png"
+}

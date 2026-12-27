@@ -1,0 +1,77 @@
+# Agent File Graph
+
+A plugin for [Orca](https://github.com/stablyai/orca) that shows what your CLI agents are doing, as a live graph:
+**Agent → Turn → Tool calls → Files**. It works with Claude Code and GitHub Copilot CLI.
+
+![The graph in an editor tab](panel/help/wide.png)
+
+## Features
+
+- A panel in the right sidebar, and optionally an editor tab with its own settings and help
+- Separate cards for read, edit, write, search, fetch, git, script, MCP, skill, move and delete
+- Subagents with their own calls
+- Files are labelled as created, changed, moved or deleted; files touched by several agents are highlighted
+- The prompt behind each turn
+- Context used per agent, with Compact and Clear buttons
+- Agents that wait for you are highlighted, with an optional desktop notification
+- Stats, throughput and tool spectrum
+
+## Requirements
+
+- Orca 1.4.291 or later, with plugins turned on
+- Orca's agent status hooks turned on, otherwise no tool call reaches the plugin. The panel says so if they are
+  off and offers to turn them on.
+- An agent running as a CLI in an Orca terminal. Native chat agents are not traced.
+
+## Install
+
+```sh
+orca plugin install ThorstenLenzen/orca-agent-graph
+```
+
+Orca shows what the plugin would be allowed to do and the command to approve it.
+
+## What it touches
+
+The plugin runs as a trusted worker, so it has your user account's access to the machine. It makes no network
+requests of its own.
+
+**Reads**
+- Claude Code session files under `~/.claude/projects` (subagents, prompts, context)
+- Copilot CLI session files under `~/.copilot/session-state` (the same)
+
+**Writes**
+- An empty `Agent.graph` in the worktree root when you open the tab, because Orca only opens tabs for files.
+  It is listed in `.git/info/exclude`, so it is not committed. The plugin opens `*.graph` files.
+- Only if you click **Set up** for the context percentage: the Claude Code status line in
+  `~/.claude/settings.json`, and a script in `~/.claude/agent-graph/`. A status line you had keeps running, and
+  **Remove** puts it back.
+
+**Runs**
+- The Orca CLI, to check and switch on the agent status hooks
+- With the context percentage set up: the status line command you had before
+
+**Capabilities**
+
+| Capability | Used for |
+| --- | --- |
+| `agent:read` | Agent status and tool calls |
+| `workspace:read` | Knowing which project is open |
+| `storage:own` | Keeping settings |
+| `workspace:write` | Opening a touched file or the graph tab in the editor |
+| `notifications:show` | The optional "agent needs you" notification |
+| `terminal:send` | The Compact and Clear buttons: they type `/compact` or `/clear` into the agent's terminal, after a confirmation |
+
+## Limits
+
+- The graph shows the current worktree only (a setting switches to the whole project) and is kept in memory:
+  it starts empty when Orca or the plugin restarts.
+- Only the outer tool call is visible. What a script does internally is not shown.
+- Git, script, web, move and delete cards are recognised from the command text, so unusual commands stay "Execute".
+
+## License
+
+MIT, see [`LICENSE`](LICENSE).
+
+File type icons come from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme)
+(MIT, see [`panel/icons-LICENSE.txt`](panel/icons-LICENSE.txt)).

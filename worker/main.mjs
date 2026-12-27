@@ -1,0 +1,775 @@
+// Collects agent tool calls (hook agent.tool.after) and agent status (event agent.status.changed),
+// derives the files each call touched and serves a graph model to the panel.
+
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { dirname, join, resolve as resolvePath } from 'node:path'
+import { installStatusline, refreshStatusline, removeStatusline, statuslineContext, statuslineState } from './statusline.mjs'
+import { scanCopilot } from './copilot.mjs'
+
+const MAX_CALLS = 2000
+const MAX_PROMPT = 4000
+const WRITE_TOOLS = new Set(['edit', 'write', 'multiedit', 'notebookedit', 'str_replace_editor', 'create', 'apply_patch', 'applypatch'])
+const SEARCH_TOOLS = new Set(['glob', 'grep', 'ls', 'search', 'toolsearch'])
+const READ_TOOLS = new Set(['read', 'view', 'cat'])
+const PATH_KEYS = ['file_path', 'filePath', 'path', 'notebook_path', 'target_file', 'filename']
+
+const asObject = (v) => {
+  if (v && typeof v === 'object') return v
+  if (typeof v === 'string') {
+    try {
+      const p = JSON.parse(v)
+      return p && typeof p === 'object' ? p : { _text: v }
+    } catch {
+      return { _text: v }
+    }
+  }
+  return {}
+}
+
+/** Files named in a tool input; mode is 'read' | 'write' | 'other'. */
+export function filesOf(tool, rawInput) {
+  const name = String(tool || '').toLowerCase()
+  const input = asObject(rawInput)
+  const found = new Set()
+  for (const k of PATH_KEYS) if (typeof input[k] === 'string' && input[k]) found.add(input[k])
+  if (Array.isArray(input.paths)) for (const p of input.paths) if (typeof p === 'string') found.add(p)
+  // Codex-style patches: "*** Update File: a/b.ts"
+  const text = typeof input._text === 'string' ? input._text : typeof input.input === 'string' ? input.input : typeof input.patch === 'string' ? input.patch : ''
+  for (const m of text.matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm)) found.add(m[1].trim())
+  // Glob/Grep/ls take a directory as "path": that is a search scope, not a touched file.
+  if (SEARCH_TOOLS.has(name)) for (const f of [...found]) if (!/[^/\\]\.[A-Za-z0-9]{1,8}$/.test(f)) found.delete(f)
+  let mode = 'other'
+  if (WRITE_TOOLS.has(name)) mode = 'write'
+  else if (READ_TOOLS.has(name)) mode = 'read'
+  else if (found.size) mode = /write|edit|patch|create/.test(name) ? 'write' : 'read'
+  return { files: [...found], mode }
+}
+
+const DELETE_CMDS = new Set(['rm', 'del', 'erase', 'rmdir', 'rd', 'remove-item', 'ri'])
+const MOVE_CMDS = new Set(['mv', 'move', 'move-item', 'mi'])
+
+function tokenize(segment) {
+  const out = []
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g
+  let m
+  while ((m = re.exec(segment))) out.push(m[1] ?? m[2] ?? m[3])
+  return out
+}
+
+/**
+ * The single commands of a shell command: split at &&, ||, ;, | and line breaks, but not inside quotes.
+ * Comments and the bodies of here-documents (bash <<EOF, PowerShell @'…'@) are text, not commands, and are dropped.
+ */
+export function segmentsOf(cmd) {
+  const s = String(cmd || '').replace(/\r\n/g, '\n').replace(/@(['"])\n[\s\S]*?\n\1@/g, "''")
+  const out = [], heredocs = []
+  let cur = '', quote = ''
+  const cut = () => { if (cur.trim()) out.push(cur.trim()); cur = '' }
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (quote) {
+      if (c === '\\' && quote === '"' && i + 1 < s.length) cur += c + s[++i]
+      else { cur += c; if (c === quote) quote = '' }
+      continue
+    }
+    const here = c === '<' && s[i - 1] !== '<' && /^<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1/.exec(s.slice(i, i + 80))
+    if (here) { heredocs.push(here[2]); cur += here[0]; i += here[0].length - 1 }
+    else if (c === '"' || c === "'") { quote = c; cur += c }
+    else if (c === '#' && (i === 0 || /\s/.test(s[i - 1]))) { while (i + 1 < s.length && s[i + 1] !== '\n') i++ }
+    else if ((c === '\\' || c === '`') && s[i + 1] === '\n' && /\s/.test(s[i - 1] ?? '')) i++ // line continuation
+    else if (c === '\n') {
+      cut()
+      while (heredocs.length) {
+        const end = heredocs.shift()
+        while (i + 1 < s.length) {
+          const next = s.indexOf('\n', i + 1), stop = next < 0 ? s.length : next
+          const line = s.slice(i + 1, stop)
+          i = stop
+          if (line.trim() === end) break
+        }
+      }
+    } else if (c === ';' || c === '|' || (c === '&' && s[i + 1] === '&')) { cut(); if (s[i + 1] === c) i++ }
+    else cur += c
+  }
+  cut()
+  return out
+}
+
+// PowerShell parameters whose next token is a value, not a path
+const PS_VALUE_PARAMS = /^-(ErrorAction|ErrorVariable|WarningAction|InformationAction|Filter|Include|Exclude|Stream|Credential|Depth|OutVariable|OutBuffer)$/i
+
+/** Paths named by rm/mv-style shell commands (also PowerShell and git rm/mv). op: 'delete' | 'move' | null. */
+export function parseCommand(cmd) {
+  const files = new Set()
+  let op = null
+  for (const segment of segmentsOf(cmd)) {
+    const t = tokenize(segment)
+    while (t.length && (/^(sudo|do|then|else)$/.test(t[0]) || /^\w+=/.test(t[0]))) t.shift()
+    if (!t.length) continue
+    const head = t[0].toLowerCase().replace(/^.*[\\/]/, '').replace(/\.exe$/, '')
+    const git = head === 'git' ? (t[1] || '').toLowerCase() : ''
+    let kind = null
+    if (DELETE_CMDS.has(head) || git === 'rm') kind = 'delete'
+    else if (MOVE_CMDS.has(head) || git === 'mv') kind = 'move'
+    if (!kind) continue
+    const args = t.slice(git ? 2 : 1)
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i]
+      if (PS_VALUE_PARAMS.test(arg)) { i++; continue }
+      if (arg.startsWith('-') || /^\/[a-z]$/i.test(arg) || arg.includes('$') || arg.includes('|')) continue
+      files.add(arg)
+    }
+    op = op === 'delete' || kind === 'delete' ? 'delete' : 'move'
+  }
+  return { op, files: [...files] }
+}
+
+/**
+ * The files a delete or move reports in its output (rm -v, mv -v, git rm, Remove-Item -Verbose). This finds the
+ * names of loops, variables and patterns, which the command text does not hold.
+ */
+export function filesInOutput(op, output) {
+  const text = typeof output === 'string' ? output : String(output?.stdout ?? '') + '\n' + String(output?.stderr ?? '')
+  const patterns = op === 'delete'
+    ? [/^removed (?:directory )?['‘](.+)['’]$/, /^rm '(.+)'$/, /^VERBOSE: .*"Remove (?:File|Directory)" on target "(.+)"\.$/]
+    : [/^(?:renamed |copied )?['‘](.+?)['’] -> ['‘](.+)['’]$/]
+  const files = new Set()
+  for (const line of text.split(/\r?\n/)) for (const re of patterns) for (const f of re.exec(line.trim())?.slice(1) ?? []) files.add(f)
+  return [...files]
+}
+
+/** The names from the command plus those from its output; a pattern gives way to the names it stood for. */
+const withOutput = (op, files, output) => {
+  const found = op ? filesInOutput(op, output) : []
+  return found.length ? [...new Set([...files.filter((f) => !/[*?]/.test(f)), ...found])] : files
+}
+
+/** One part per kind of operation in a compound shell command (e.g. a script run plus an rm), and per git subcommand. */
+export function splitCommand(cmd) {
+  const parts = []
+  for (const text of segmentsOf(cmd)) {
+    const p = parseCommand(text)
+    let part = null
+    if (p.op) part = { key: p.op, op: p.op, k: null, git: null, url: null, files: p.files, mode: 'write', text }
+    else {
+      const c = classifyCommand(text)
+      if (c) part = { key: c.k === 'git' ? 'git ' + c.git : c.k, op: null, k: c.k, git: c.git ?? null, url: c.url ?? null, files: c.files, mode: c.mode, text }
+    }
+    if (!part) continue
+    const prev = parts.find((x) => x.key === part.key)
+    if (prev) prev.files = [...new Set([...prev.files, ...part.files])]
+    else parts.push(part)
+  }
+  return parts
+}
+
+const EXT_RE = /[^/\\]\.[A-Za-z0-9]{1,8}$/
+const SCRIPT_EXT = /\.(sh|bash|zsh|ps1|py|js|mjs|cjs|ts|bat|cmd|rb|pl|php)$/i
+const INTERPRETERS = new Set(['bash', 'sh', 'zsh', 'python', 'python3', 'py', 'node', 'pwsh', 'powershell', 'ruby', 'perl', 'deno', 'bun', 'tsx', 'php', 'cmd'])
+const SKIP_HEADS = new Set(['cd', 'pushd', 'popd', 'export', 'set', 'echo', 'true', 'source', 'clear', 'cls'])
+const WEB_HEADS = new Set(['curl', 'wget', 'iwr', 'irm', 'invoke-webrequest', 'invoke-restmethod'])
+// Git commands that can alter files on disk. "add" and "commit" only record them, so they do not mark a file as changed.
+const GIT_WRITE = new Set(['restore', 'checkout', 'stash', 'reset', 'switch'])
+const GIT_VALUE_FLAGS = new Set(['-m', '--message', '-F', '--file', '-C', '--author', '--date'])
+
+/** Recognises git calls, web requests and script runs in a shell command. k: 'git' | 'web' | 'script'. */
+export function classifyCommand(cmd) {
+  for (const segment of segmentsOf(cmd)) {
+    const t = tokenize(segment)
+    while (t.length && (/^(sudo|do|then|else)$/.test(t[0]) || /^\w+=/.test(t[0]))) t.shift()
+    if (!t.length) continue
+    const head = t[0].toLowerCase().replace(/^.*[\\/]/, '').replace(/\.exe$/, '')
+    if (SKIP_HEADS.has(head)) continue
+    if (head === 'git') {
+      let i = 1
+      while (i < t.length && t[i].startsWith('-')) i += t[i] === '-C' || t[i] === '-c' ? 2 : 1
+      const sub = (t[i] || '').toLowerCase()
+      if (!sub) return { k: 'git', git: '', files: [], mode: 'other' }
+      const files = new Set()
+      let dd = false
+      for (let j = i + 1; j < t.length; j++) {
+        const a = t[j]
+        if (a === '--') { dd = true; continue }
+        if (GIT_VALUE_FLAGS.has(a)) { j++; continue }
+        if (a.startsWith('-') || a.includes('$')) continue
+        if (dd || (['add', 'restore', 'blame', 'commit'].includes(sub) && EXT_RE.test(a))) files.add(a)
+      }
+      return { k: 'git', git: sub, files: [...files], mode: GIT_WRITE.has(sub) ? 'write' : 'read' }
+    }
+    if (WEB_HEADS.has(head)) return { k: 'web', url: t.find((x) => /^https?:\/\//i.test(x)) || null, files: [], mode: 'other' }
+    if (INTERPRETERS.has(head)) {
+      const f = t.slice(1).find((x) => !x.startsWith('-') && SCRIPT_EXT.test(x))
+      if (f) return { k: 'script', files: [f], mode: 'read' }
+      continue
+    }
+    if (/^\.{1,2}[/\\]/.test(t[0]) || SCRIPT_EXT.test(t[0])) return { k: 'script', files: SCRIPT_EXT.test(t[0]) ? [t[0]] : [], mode: 'read' }
+    if (/^(npm|pnpm|yarn|bun)$/.test(head) && /^(run|start|test|build)$/.test(t[1] || '')) return { k: 'script', files: [], mode: 'other' }
+    if (/^(make|just|task)$/.test(head)) return { k: 'script', files: [], mode: 'other' }
+  }
+  return null
+}
+
+// Claude Code keeps every subagent's transcript next to the session: <project>/<session>/subagents/agent-<id>.{jsonl,meta.json}.
+// The meta file names the Agent tool call that spawned it (toolUseId), and the transcript holds the tool_use ids of the subagent's own
+// calls, which are the same ids the hook reports as callId. That gives an exact parent/child mapping.
+const projectDir = (wsRoot) => join(homedir(), '.claude', 'projects', wsRoot.replace(/[^A-Za-z0-9]/g, '-'))
+const subFileCache = new Map() // jsonl path -> { sig, info }
+const subScanCache = new Map() // project dir -> { at, subs }
+async function scanSubagents(wsRoot) {
+  const projDir = projectDir(wsRoot)
+  const hit = subScanCache.get(projDir)
+  if (hit && Date.now() - hit.at < 2000) return hit.subs
+  const subs = []
+  try {
+    for (const s of await readdir(projDir, { withFileTypes: true })) {
+      if (!s.isDirectory()) continue
+      const dir = join(projDir, s.name, 'subagents')
+      let names
+      try { names = await readdir(dir) } catch { continue }
+      for (const n of names.filter((x) => x.endsWith('.meta.json'))) {
+        const jsonl = join(dir, n.replace(/\.meta\.json$/, '.jsonl'))
+        try {
+          const st = await stat(jsonl), sig = st.mtimeMs + ':' + st.size
+          let c = subFileCache.get(jsonl)
+          if (!c || c.sig !== sig) {
+            const meta = JSON.parse(await readFile(join(dir, n), 'utf8'))
+            const text = await readFile(jsonl, 'utf8')
+            const ids = new Set([...text.matchAll(/"id":"(toolu_[A-Za-z0-9_]+)"/g)].map((m) => m[1]))
+            // This Claude Code version has no `finished` in the meta file; the transcript ends with an end_turn answer instead.
+            const stops = [...text.matchAll(/"stop_reason":"([a-z_]+)"/g)]
+            const ended = stops.length > 0 && stops[stops.length - 1][1] === 'end_turn'
+            c = { sig, info: { agentId: n.replace(/^agent-|\.meta\.json$/g, ''), parentCallId: meta.toolUseId ?? null, description: meta.description ?? '', type: meta.agentType ?? '', finished: meta.finished === true || ended, ids: [...ids], updated: st.mtimeMs } }
+            subFileCache.set(jsonl, c)
+          }
+          subs.push(c.info)
+        } catch {}
+      }
+    }
+  } catch {}
+  subScanCache.set(projDir, { at: Date.now(), subs })
+  return subs
+}
+
+/**
+ * Which prompt led to which tool call, from the lines of a Claude Code session file. Only what a person typed
+ * counts: tool results, notifications and injected notes are "user" entries as well.
+ */
+export function promptsByCall(text) {
+  const byCall = new Map()
+  let prompt = null
+  for (const line of String(text).split('\n')) {
+    let e
+    try { e = JSON.parse(line) } catch { continue }
+    const content = e.message?.content
+    if (e.type === 'user' && !e.isMeta && !e.isSidechain && !e.isCompactSummary) {
+      if (e.origin && e.origin.kind !== 'human') continue
+      let t = typeof content === 'string' ? content : Array.isArray(content) && !content.some((b) => b.type === 'tool_result') ? content.filter((b) => b.type === 'text').map((b) => b.text).join('\n') : ''
+      const command = /<command-name>([^<]*)<\/command-name>/.exec(t)
+      if (command) t = `${command[1]} ${/<command-args>([\s\S]*?)<\/command-args>/.exec(t)?.[1] ?? ''}`
+      else if (!e.origin && /^\s*(<|\[Request interrupted)/.test(t)) continue
+      if (t.trim()) prompt = t.trim().slice(0, MAX_PROMPT)
+    } else if (e.type === 'assistant' && prompt && Array.isArray(content)) {
+      for (const b of content) if (b.type === 'tool_use' && b.id) byCall.set(b.id, prompt)
+    }
+  }
+  return byCall
+}
+
+/** Tokens in context and model after the last answer of a Claude Code session file (not counting subagents). */
+export function contextOf(text) {
+  const lines = String(text).split('\n')
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"usage"')) continue
+    let e
+    try { e = JSON.parse(lines[i]) } catch { continue }
+    const u = e.message?.usage
+    if (e.type !== 'assistant' || e.isSidechain || !u) continue
+    const tokens = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
+    if (tokens) return { tokens, model: e.message.model ?? '' }
+  }
+  return null
+}
+
+const promptCache = new Map() // session file -> { sig, id, byCall, context }
+/** Prompts and context of the sessions of one workspace; session files last written before "since" cannot hold them. */
+async function scanPrompts(wsRoot, since) {
+  const dir = projectDir(wsRoot), found = []
+  try {
+    for (const n of (await readdir(dir)).filter((x) => x.endsWith('.jsonl'))) {
+      try {
+        const file = join(dir, n), st = await stat(file)
+        if (st.mtimeMs < since) continue
+        const sig = st.mtimeMs + ':' + st.size
+        let c = promptCache.get(file)
+        if (!c || c.sig !== sig) {
+          const text = await readFile(file, 'utf8')
+          c = { sig, id: n.slice(0, -6), byCall: promptsByCall(text), context: contextOf(text) }
+          promptCache.set(file, c)
+        }
+        found.push(c)
+      } catch {}
+    }
+  } catch {}
+  return found
+}
+
+const norm = (p) => String(p).replace(/\\/g, '/')
+
+/** Copilot CLI's shell tool reports a failed command as a normal result whose text ends with "<shellId: 0 completed with exit code 1>". */
+const failedShell = (out) => {
+  const m = /exit code (-?\d+)>\s*$/.exec(String(out?.text_result_for_llm ?? ''))
+  return !!m && m[1] !== '0'
+}
+
+const isAbsolute = (p) => /^([a-z]:|\/)/i.test(p)
+
+/**
+ * Shell commands name files relative to their folder ("math.js"), file tools use full paths. A relative name is
+ * replaced by the full path recorded in the same workspace, but only if exactly one path ends with it.
+ */
+export function resolvePaths(calls, windows = process.platform === 'win32') {
+  // Git Bash writes D:\x as /d/x.
+  const clean = (p) => (windows ? p.replace(/^\/([a-z])\//i, (_, d) => d.toUpperCase() + ':/') : p).replace(/^(\.\/)+/, '')
+  const fold = (p) => (windows ? p.toLowerCase() : p)
+  const full = new Map() // workspace -> Map(folded path -> path)
+  for (const c of calls) {
+    for (const f of c.files.map(clean)) {
+      if (!isAbsolute(f)) continue
+      if (!full.has(c.ws)) full.set(c.ws, new Map())
+      full.get(c.ws).set(fold(f), f)
+    }
+  }
+  const resolve = (ws, file) => {
+    const f = clean(file)
+    const known = full.get(ws)
+    if (!known) return f
+    if (isAbsolute(f)) return known.get(fold(f))
+    const tail = '/' + fold(f)
+    const hits = [...known].filter(([key]) => key.endsWith(tail))
+    return hits.length === 1 ? hits[0][1] : f
+  }
+  return calls.map((c) => (c.files.length ? { ...c, files: [...new Set(c.files.map((f) => resolve(c.ws, f)))] } : c))
+}
+
+// A workspace id is "<project id>::<path>"; every workspace of a project shares the first part.
+export const projectOf = (workspaceId) => (workspaceId ? String(workspaceId).split('::')[0] : null)
+/** What a workspace id counts as: itself (one worktree) or its whole project. */
+export const scopeOf = (workspaceId, scope) => (scope === 'project' ? projectOf(workspaceId) : workspaceId || null)
+
+// Orca names an editor tab after its file, so this file name is the tab's title.
+export const TAB_FILE = 'Agent.graph'
+
+/** Keeps the tab file out of `git status` in every worktree of the repository, via .git/info/exclude. */
+export async function ignoreTabFile(root) {
+  let gitDir = join(root, '.git')
+  try {
+    if (!(await stat(gitDir)).isDirectory()) {
+      // A linked worktree: .git is a file naming its own git folder, which names the shared one.
+      gitDir = resolvePath(root, (await readFile(gitDir, 'utf8')).replace(/^gitdir:\s*/, '').trim())
+      gitDir = resolvePath(gitDir, (await readFile(join(gitDir, 'commondir'), 'utf8').catch(() => '.')).trim())
+    }
+  } catch {
+    return // not a repository
+  }
+  const file = join(gitDir, 'info', 'exclude')
+  const cur = await readFile(file, 'utf8').catch(() => '')
+  const lines = cur.split(/\r?\n/)
+  if (lines.includes(TAB_FILE)) return
+  await mkdir(join(gitDir, 'info'), { recursive: true })
+  await writeFile(file, cur + (cur && !cur.endsWith('\n') ? '\n' : '') + '# Agent Graph tab\n' + TAB_FILE + '\n')
+}
+
+// Agent status hooks are an Orca setting; while they are off, no tool call reaches a plugin. The plugin API
+// has no call for it, so this asks the Orca CLI in resources/bin/. Where the worker runs differs between
+// installations: on Orca's own runtime in resources/runtime/<name>/, or on the Orca app executable itself,
+// which has resources/ next to it.
+export function cliPath(execPath = process.execPath, platform = process.platform, exists = existsSync) {
+  const name = platform === 'win32' ? 'orca.exe' : platform === 'darwin' ? 'orca' : 'orca-ide'
+  const fromRuntime = join(dirname(execPath), '..', '..', 'bin', name)
+  const fromApp = join(dirname(execPath), platform === 'darwin' ? '../Resources' : 'resources', 'bin', name)
+  return exists(fromApp) ? fromApp : fromRuntime
+}
+
+function orcaHooks(action) {
+  return new Promise((done, fail) => {
+    execFile(cliPath(), ['agent', 'hooks', action, '--json'], { timeout: 15000, windowsHide: true }, (err, stdout) => {
+      try {
+        const reply = JSON.parse(stdout)
+        if (reply.ok === false) return fail(new Error(reply.error?.message ?? 'orca reported an error'))
+        done(reply.result)
+      } catch {
+        fail(err ?? new Error('unreadable answer from the Orca CLI'))
+      }
+    })
+  })
+}
+
+/** @type {import('orca/worker').Activate} */
+export default async function activate(orca) {
+  // Kept in memory only: the graph starts empty whenever Orca (or the plugin) starts.
+  let calls = []
+  orca.storage.set('calls', []).catch(() => {}) // drop what earlier versions saved
+  const agents = new Map() // paneKey -> {paneKey, terminalId, title, state, workspaceId, sessionId, updated}
+  const turnOf = new Map() // terminalId -> current turn number
+  const stateOf = new Map() // terminalId -> last state
+  const outcomes = new Map() // "terminalId:turn" -> how the turn ended, in Orca's words (success, failure, cancellation, ...)
+  let notify = (await orca.storage.get('notify')) === true // desktop notification when an agent needs the user
+  let postTimer
+
+  const inView = (ws, view) => view.id !== null && scopeOf(ws, view.scope) === view.id
+  // The panel names a Git worktree "identity:…", tool calls name it "<project id>::<path>". Translate the former.
+  const aliases = new Map()
+  const callId = async (workspaceId) => {
+    if (!String(workspaceId || '').startsWith('identity:')) return workspaceId
+    if (!aliases.has(workspaceId)) {
+      try {
+        const { workspaces } = await orca.host.call('workspace.list', {})
+        for (const w of workspaces) if (w.id.startsWith('identity:')) aliases.set(w.id, `${w.projectId}::${w.path}`)
+      } catch (e) {
+        orca.log(`workspace.list failed: ${e instanceof Error ? e.message : e}`)
+      }
+    }
+    return aliases.get(workspaceId) ?? workspaceId
+  }
+  const viewOf = async ({ workspaceId, scope }) => ({ id: scopeOf(await callId(workspaceId), scope), scope })
+  const changed = () => {
+    if (postTimer) return
+    postTimer = setTimeout(() => {
+      postTimer = undefined
+      orca.panels.post('graph.changed', { at: Date.now() })
+    }, 400)
+  }
+
+  /** The cards of one tool call. Before the call there is no output yet. */
+  const recordsOf = (event) => {
+    let { files, mode } = filesOf(event.tool, event.input)
+    const input = asObject(event.input)
+    const tl = String(event.tool || '').toLowerCase()
+    const command = typeof input.command === 'string' ? input.command : null
+    // A shell command that does several kinds of things (script + rm) becomes one card per kind.
+    const parts = command && !files.length ? splitCommand(command) : []
+    if (parts.length < 2) parts.length = 0
+    let k = null, git = null, webUrl = null, op = null
+    if (!parts.length) {
+      if (command && !files.length) {
+        const parsed = parseCommand(command)
+        const named = withOutput(parsed.op, parsed.files, event.output)
+        if (named.length) { files = named; mode = 'write'; op = parsed.op }
+      }
+      if (tl.startsWith('mcp__')) k = 'mcp'
+      else if (tl === 'skill') k = 'skill'
+      else if (command && !op) {
+        const cl = classifyCommand(command)
+        if (cl) {
+          k = cl.k; git = cl.git ?? null; webUrl = cl.url ?? null
+          if (!files.length && cl.files.length) { files = cl.files; mode = cl.mode }
+        }
+      }
+    }
+    const term = event.terminalId ?? null
+    if (term && !turnOf.has(term)) turnOf.set(term, 1)
+    const out = event.output
+    const base = {
+      t: Date.now(),
+      agent: event.agent,
+      ws: event.workspaceId ?? null,
+      term,
+      tool: event.tool,
+      turn: term ? turnOf.get(term) : 1,
+      // Claude Code and Copilot CLI report a failed call as the bare error text (MCP tools may answer with text); Copilot's shell tool
+      // answers with text either way and ends it with the exit code.
+      err: typeof out === 'string' ? (event.agent === 'claude' || event.agent === 'copilot') && !tl.startsWith('mcp__') : !!(out && (out.is_error || out.isError || out.error || (event.agent === 'copilot' && failedShell(out))))
+    }
+    if (parts.length) {
+      return parts.map((pt, i) => ({ ...base, callId: event.callId ? (i ? event.callId + '#' + (i + 1) : event.callId) : null, files: withOutput(pt.op, pt.files, out).map(norm), mode: pt.mode, op: pt.op, cmd: pt.text.slice(0, 200), k: pt.k, git: pt.git, arg: pt.url }))
+    }
+    return [{
+      ...base,
+      // Copilot CLI answers with { result_type, text_result_for_llm } instead of a typed object.
+      created: !!(out && typeof out === 'object' && (out.type === 'create' || (event.agent === 'copilot' && /^(Created file|Added \d+ file)/.test(out.text_result_for_llm ?? '')))),
+      callId: event.callId ?? null,
+      files: files.map(norm),
+      mode,
+      op,
+      cmd: command ? command.slice(0, 200) : null,
+      k,
+      git,
+      arg: (k === 'skill' ? [[input.skill ?? input.name, input.args].filter((x) => typeof x === 'string' && x).join(' ')] : k === 'web' ? [webUrl] : [input.pattern, input.query, input.url, input.uri, input.description, ...(k === 'mcp' ? Object.values(input).filter((v) => typeof v === 'string') : [])]).find((v) => typeof v === 'string' && v)?.slice(0, 300) ?? null
+    }]
+  }
+
+  const trim = () => { if (calls.length > MAX_CALLS) calls = calls.slice(-MAX_CALLS) }
+  const isCall = (c, id) => c.callId === id || c.callId?.startsWith(id + '#')
+
+  // Claude Code waits for this hook: only note the call and return nothing, which lets it pass.
+  orca.hooks.on('agent.tool.before', (event) => {
+    try {
+      if (!event.callId) return // without an id the end of the call could not be matched
+      calls.push(...recordsOf(event).map((c) => ({ ...c, err: false, run: true })))
+      trim()
+      changed()
+    } catch (e) {
+      orca.log(`hook failed: ${e instanceof Error ? e.message : e}`)
+    }
+  })
+
+  orca.hooks.on('agent.tool.after', (event) => {
+    try {
+      let records = recordsOf(event)
+      const at = event.callId ? calls.findIndex((c) => (c.run || c.unfinished) && isCall(c, event.callId)) : -1
+      if (at < 0) calls.push(...records)
+      else {
+        // The finished call takes the place of the running one and keeps its start, turn and order.
+        const { t, turn } = calls[at], ms = Date.now() - t
+        records = records.map((c) => ({ ...c, t, turn, ms }))
+        calls = [...calls.slice(0, at), ...records, ...calls.slice(at).filter((c) => !isCall(c, event.callId))]
+      }
+      trim()
+      changed()
+    } catch (e) {
+      orca.log(`hook failed: ${e instanceof Error ? e.message : e}`)
+    }
+  })
+
+  const sessionsOf = new Map() // terminalId -> ids of the sessions an agent ran (a new one after /clear)
+  const pendingDone = new Map() // terminalId -> timer of a "done" that may only be a subagent finishing
+  const subRunning = (term) => calls.some((c) => c.term === term && c.agent === 'copilot' && c.run && /^(agent|task)$/i.test(c.tool))
+
+  orca.events.on('agent.status.changed', (event) => {
+    let e = event
+    if (e.terminalId) {
+      clearTimeout(pendingDone.get(e.terminalId))
+      pendingDone.delete(e.terminalId)
+      if (e.sessionId) sessionsOf.set(e.terminalId, new Set([...(sessionsOf.get(e.terminalId) ?? []), e.sessionId]))
+      // Copilot CLI reports "done" when a subagent finishes, while the main agent goes on. Wait for what follows before ending the turn.
+      if (e.state === 'done' && subRunning(e.terminalId)) {
+        pendingDone.set(e.terminalId, setTimeout(() => { pendingDone.delete(event.terminalId); onStatus(event) }, 6000))
+        e = { ...e, state: 'working' }
+      }
+    }
+    onStatus(e)
+  })
+
+  const onStatus = (e) => {
+    if (e.terminalId) {
+      const prev = stateOf.get(e.terminalId)
+      // A new turn starts when an agent goes to work after finishing (or first being seen); resuming after a question is the same turn.
+      if (e.state === 'working' && prev !== 'working' && prev !== 'blocked' && prev !== 'waiting') {
+        turnOf.set(e.terminalId, (turnOf.get(e.terminalId) ?? 0) + 1)
+      }
+      const needs = (x) => x === 'blocked' || x === 'waiting'
+      if (notify && needs(e.state) && !needs(prev)) {
+        orca.host.call('notifications.show', { title: 'Agent needs you', body: (e.title || 'An agent') + ' is waiting for your input.' }).catch((err) => orca.log('notify failed: ' + (err instanceof Error ? err.message : err)))
+      }
+      stateOf.set(e.terminalId, e.state)
+      // A call still open when the agent stops was never carried out (refused, interrupted).
+      if (e.state === 'done') calls = calls.map((c) => (c.run && c.term === e.terminalId ? { ...c, run: false, unfinished: true } : c))
+      const outcome = e.mainAgent?.outcome
+      if (e.state === 'done' && outcome) outcomes.set(e.terminalId + ':' + (turnOf.get(e.terminalId) ?? 1), outcome)
+    }
+    agents.set(e.paneKey, {
+      paneKey: e.paneKey,
+      terminalId: e.terminalId ?? null,
+      title: e.title ?? null,
+      state: e.state,
+      workspaceId: e.workspaceId ?? null,
+      sessionId: e.sessionId ?? null,
+      updated: e.receivedAt ?? Date.now()
+    })
+    changed()
+  }
+
+  orca.panels.handle('graph.read', async (input) => {
+    const { sinceMs, workspaceId, scope } = asObject(input)
+    const view = await viewOf({ workspaceId, scope })
+    const cutoff = sinceMs ? Date.now() - Number(sinceMs) : 0
+    // Resolve over all calls first: the full path may be older than the time window.
+    let list = resolvePaths(calls).filter((c) => c.t >= cutoff && inView(c.ws, view))
+    // The prompt behind each call, sent once and referred to by its index.
+    const rootOf = (c) => (c.ws?.split('::')[1] ?? '').replace(/[\\/]+$/, '')
+    const prompts = [], contexts = {}
+    const claude = list.filter((c) => c.agent === 'claude' && c.callId && rootOf(c))
+    for (const r of new Set(claude.map(rootOf))) {
+      const sessions = await scanPrompts(r, Math.min(...claude.filter((c) => rootOf(c) === r).map((c) => c.t)) - 60000)
+      list = list.map((c) => {
+        if (c.agent !== 'claude' || !c.callId || rootOf(c) !== r) return c
+        const id = c.callId.split('#')[0], session = sessions.find((x) => x.byCall.has(id))
+        if (!session) return c
+        const text = session.byCall.get(id)
+        if (!prompts.includes(text)) prompts.push(text)
+        if (session.context) contexts[session.id] = session.context
+        return { ...c, p: prompts.indexOf(text), s: session.id }
+      })
+    }
+    // The same from Copilot CLI's session files; its sessions are known from the status events.
+    const subs = []
+    const copilot = list.filter((c) => c.agent === 'copilot' && c.callId && c.term)
+    if (copilot.length) {
+      const ids = new Set(copilot.flatMap((c) => [...(sessionsOf.get(c.term) ?? [])]))
+      const sessions = await scanCopilot(ids, Math.min(...copilot.map((c) => c.t)) - 60000)
+      list = list.map((c) => {
+        if (c.agent !== 'copilot' || !c.callId) return c
+        const id = c.callId.split('#')[0], session = sessions.find((x) => x.byCall.has(id))
+        if (!session) return c
+        const text = session.byCall.get(id)
+        if (!prompts.includes(text)) prompts.push(text)
+        if (session.context) contexts[session.id] = session.context
+        return { ...c, p: prompts.indexOf(text), s: session.id }
+      })
+      for (const s of sessions) subs.push(...s.subs)
+    }
+    // The status line knows the window size too, the session file only the tokens.
+    for (const id of Object.keys(contexts)) contexts[id] = { ...contexts[id], ...(await statuslineContext(id)) }
+    // Attach subagents: only for workspaces where an Agent/Task call was recorded.
+    const roots = new Set()
+    for (const c of list) if (c.agent === 'claude' && c.ws && /^(agent|task)$/i.test(c.tool)) roots.add((c.ws.split('::')[1] ?? '').replace(/[\\/]+$/, ''))
+    for (const r of roots) if (r) subs.push(...(await scanSubagents(r)))
+    // The project folder holds the subagents of every earlier session too: keep those that belong to a shown call.
+    const seen = new Set(list.map((c) => c.callId?.split('#')[0]))
+    const shownSubs = subs.filter((s) => seen.has(s.parentCallId) || s.ids.some((id) => seen.has(id)))
+    const owner = new Map()
+    for (const s of shownSubs) for (const id of s.ids) owner.set(id, s.agentId)
+    if (owner.size) list = list.map((c) => (c.callId && owner.has(c.callId.split('#')[0]) ? { ...c, sub: owner.get(c.callId.split('#')[0]) } : c))
+    return { at: Date.now(), prompts, contexts, outcomes: Object.fromEntries(outcomes), calls: list, agents: [...agents.values()].filter((a) => inView(a.workspaceId, view)), view: view.id, subs: shownSubs.map(({ ids, ...rest }) => ({ ...rest, calls: ids.length })) }
+  })
+
+  // The Compact and Clear buttons type the slash command into the agent's terminal. Only these two, and only
+  // while the agent is done: its Enter must never answer a question or a permission prompt.
+  orca.panels.handle('agent.command', async (input) => {
+    const { terminalId, command } = asObject(input)
+    if (command !== 'compact' && command !== 'clear') return { sent: false, error: 'Unknown command' }
+    if (!calls.some((c) => c.term === terminalId && (c.agent === 'claude' || c.agent === 'copilot'))) return { sent: false, error: 'Not a Claude Code or Copilot agent' }
+    if (stateOf.get(terminalId) !== 'done') return { sent: false, error: 'The agent is busy' }
+    try {
+      const r = await orca.host.call('terminal.sendText', { terminalId, text: '/' + command, enter: true })
+      return r?.accepted ? { sent: true } : { sent: false, error: 'The terminal did not accept the command' }
+    } catch (e) {
+      orca.log(`terminal.sendText failed: ${e instanceof Error ? e.message : e}`)
+      return { sent: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+
+  // Clicking an agent that needs an answer brings its terminal tab to the front.
+  orca.panels.handle('terminal.focus', async (input) => {
+    const { terminalId } = asObject(input)
+    if (typeof terminalId !== 'string' || !/^term_[A-Za-z0-9-]+$/.test(terminalId)) return { focused: false }
+    try {
+      return await orca.host.call('terminal.focus', { terminalId })
+    } catch (e) {
+      orca.log(`terminal.focus failed: ${e instanceof Error ? e.message : e}`)
+      return { focused: false }
+    }
+  })
+
+  // Opens a touched file in an editor tab. The workspace comes from the call that touched it, and
+  // editor.open wants a path relative to that workspace (its root is the middle part of the workspace id).
+  orca.panels.handle('file.open', async (input) => {
+    const { path } = asObject(input)
+    if (typeof path !== 'string' || !path) return { opened: false, error: 'No file given' }
+    const full = norm(path)
+    const call = resolvePaths(calls).reverse().find((c) => c.ws && c.files.includes(full))
+    if (!call) return { opened: false, error: 'No workspace known for this file' }
+    let root = norm(call.ws.split('::')[1] ?? '')
+    while (root.endsWith('/')) root = root.slice(0, -1)
+    if (!root || full.toLowerCase().indexOf(root.toLowerCase() + '/') !== 0) return { opened: false, error: 'File is outside the workspace' }
+    try {
+      await orca.host.call('editor.open', { workspaceId: call.ws, path: full.slice(root.length + 1) })
+      return { opened: true }
+    } catch (e) {
+      return { opened: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+
+  // The tab is a custom editor, so it needs a file in the workspace to open.
+  const openTab = async (workspaceId) => {
+    const id = await callId(workspaceId ?? (await orca.host.call('workspace.readContext', {}))?.workspaceId)
+    const root = String(id || '').split('::')[1]?.replace(/[\\/]+$/, '')
+    if (!root || !isAbsolute(root)) return { opened: false, error: 'No workspace is open' }
+    try {
+      await stat(root) // fails for workspaces on a remote host
+      await ignoreTabFile(root) // ignored before the file exists, so it never shows as a change
+      await writeFile(join(root, TAB_FILE), '', { flag: 'wx' }).catch((e) => { if (e.code !== 'EEXIST') throw e })
+      await orca.host.call('editor.open', { workspaceId: id, path: TAB_FILE })
+      return { opened: true }
+    } catch (e) {
+      orca.log(`open tab failed: ${e instanceof Error ? e.message : e}`)
+      return { opened: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  }
+  // The side panel and the tab are the same page; only Orca's caller context says which one is asking.
+  orca.panels.handle('view.surface', async (_input, context) => ({ tab: context.panel.surface === 'editor' }))
+
+  orca.commands.register('agentFileGraph.openTab', () => openTab())
+  orca.panels.handle('tab.open', async (input) => openTab(asObject(input).workspaceId ?? undefined))
+
+  // null: could not be determined, the panel then says nothing.
+  let hooks = { at: 0, enabled: null }
+  orca.panels.handle('hooks.status', async () => {
+    if (Date.now() - hooks.at > 5000) {
+      try {
+        const { enabled } = await orcaHooks('status')
+        hooks = { at: Date.now(), enabled: typeof enabled === 'boolean' ? enabled : null }
+      } catch (e) {
+        hooks = { at: Date.now(), enabled: null }
+        orca.log(`hook status failed: ${e instanceof Error ? e.message : e}`)
+      }
+    }
+    return { enabled: hooks.enabled }
+  })
+  // Only ever run by the button in the panel: it changes the agents' own config files.
+  orca.panels.handle('hooks.enable', async () => {
+    try {
+      await orcaHooks('on')
+      const { enabled } = await orcaHooks('status')
+      hooks = { at: Date.now(), enabled: enabled === true }
+      return { enabled: hooks.enabled }
+    } catch (e) {
+      orca.log(`enabling hooks failed: ${e instanceof Error ? e.message : e}`)
+      return { enabled: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+
+  // The status line that reports the context window. Changed only by the buttons in the graph.
+  let declined = (await orca.storage.get('statuslineDeclined')) === true
+  refreshStatusline().catch((e) => orca.log(`status line refresh failed: ${e.message}`))
+  const statusline = async (error) => ({ state: await statuslineState(), declined, ...(error ? { error } : {}) })
+  orca.panels.handle('statusline.state', () => statusline())
+  orca.panels.handle('statusline.decline', async () => {
+    declined = true
+    await orca.storage.set('statuslineDeclined', true)
+    return statusline()
+  })
+  for (const [name, run] of [['statusline.install', installStatusline], ['statusline.remove', removeStatusline]]) {
+    orca.panels.handle(name, async () => {
+      try {
+        await run()
+        return statusline()
+      } catch (e) {
+        orca.log(`${name} failed: ${e instanceof Error ? e.message : e}`)
+        return statusline(e instanceof Error ? e.message : String(e))
+      }
+    })
+  }
+
+  orca.panels.handle('settings.notify', async (input) => {
+    // Shared by the side panel and the tab. Without "enabled" this only reads.
+    const { enabled } = asObject(input)
+    if (typeof enabled === 'boolean') {
+      notify = enabled
+      await orca.storage.set('notify', notify)
+    }
+    return { enabled: notify }
+  })
+
+  orca.panels.handle('graph.clear', async (input) => {
+    const view = await viewOf(asObject(input))
+    calls = calls.filter((c) => !inView(c.ws, view))
+    changed()
+    return { ok: true }
+  })
+
+  changed()
+}
