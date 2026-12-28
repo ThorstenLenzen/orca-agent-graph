@@ -3,6 +3,8 @@
 A plugin for [Orca](https://github.com/stablyai/orca) that shows what your CLI agents are doing, as a live graph:
 **Agent → Turn → Tool calls → Files**. It works with Claude Code and GitHub Copilot CLI.
 
+The idea is inspired by AgentGraph from Kpler.
+
 ![The graph in an editor tab](panel/help/wide.png)
 
 ## Features
@@ -22,6 +24,17 @@ A plugin for [Orca](https://github.com/stablyai/orca) that shows what your CLI a
 - Orca's agent status hooks turned on, otherwise no tool call reaches the plugin. The panel says so if they are
   off and offers to turn them on.
 - An agent running as a CLI in an Orca terminal. Native chat agents are not traced.
+
+## Tested with
+
+Linux and Windows. macOS is untested.
+
+| Agent | Models |
+| --- | --- |
+| Claude Code | Haiku 4.5, Sonnet 5, Opus 5 |
+| GitHub Copilot CLI | Sonnet 5 and 5.5, Opus 5.6, Haiku 5.5, GPT Sol, Terra and Luna, GPT-5.3-Codex, MAI-Code-2, Kimi K3.1 Pro, Gemini 4 Carbon |
+
+Other agents and models are untested.
 
 ## Install
 
@@ -68,6 +81,11 @@ requests of its own.
   it starts empty when Orca or the plugin restarts.
 - Only the outer tool call is visible. What a script does internally is not shown.
 - Git, script, web, move and delete cards are recognised from the command text, so unusual commands stay "Execute".
+
+## Contributing
+
+Development happens on GitLab: <https://gitlab.com/lenzen-engineering/orca-plugins>. Please open merge requests
+there. The GitHub repository only holds the releases and is written by the release job.
 
 ## License
 
