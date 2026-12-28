@@ -19,7 +19,10 @@ Read more in the [blog post about Agent File Graph](https://www.lenzen-engineeri
 - Every open agent terminal shows up right away, before its first tool call
 - Model and context used per agent, with Compact and Clear buttons
 - Agents that wait for you are highlighted, with an optional desktop notification
-- Stats, throughput and tool spectrum
+- Stats, throughput and tool spectrum, in boxes you can reorder and hide
+- Git cards say what came out (status, commit message, log); a double-click on a shell card shows the whole command
+  and its output
+- A double-click on a changed file compares it with its earlier text in a tab of its own, side by side or in one column
 
 ## Requirements
 
@@ -55,10 +58,14 @@ requests of its own.
 **Reads**
 - Claude Code session files under `~/.claude/projects` (subagents, prompts, context)
 - Copilot CLI session files under `~/.copilot/session-state` (the same)
+- Files the agent is about to change, to compare them later, and `git show` for the last committed version
 
 **Writes**
 - An empty `Agent.graph` in the worktree root when you open the tab, because Orca only opens tabs for files.
   It is listed in `.git/info/exclude`, so it is not committed. The plugin opens `*.graph` files.
+- Placeholders under `.agent-graph/` in the worktree when you compare a changed file, listed in `.git/info/exclude`
+  too. They hold no file content: the earlier texts and the command outputs stay in memory. The plugin opens
+  `*.agentdiff` files.
 - Only if you click **Set up** for the context percentage: the Claude Code status line in
   `~/.claude/settings.json`, and a script in `~/.claude/agent-graph/`. A status line you had keeps running, and
   **Remove** puts it back. The script notes model, context and terminal of each session.

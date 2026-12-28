@@ -46,8 +46,11 @@ const hasNode = () => new Promise((done) => execFile('node', ['--version'], { ti
 // Node.js if there is one; on Windows the Orca app can run the script as well (its command line needs Git Bash).
 async function command(script) {
   if (await hasNode()) return `node "${script}"`
-  const app = join(dirname(process.execPath), '..', '..', '..', 'Orca.exe').replace(/\\/g, '/')
-  if (process.platform === 'win32' && (await stat(app).catch(() => null))) return `ELECTRON_RUN_AS_NODE=1 "${app}" "${script}"`
+  // The worker runs on the Orca app itself, or on a runtime in resources/runtime/<name>/.
+  const apps = /[\\/]orca\.exe$/i.test(process.execPath) ? [process.execPath] : [join(dirname(process.execPath), '..', '..', '..', 'Orca.exe')]
+  for (const app of process.platform === 'win32' ? apps.map((a) => a.replace(/\\/g, '/')) : []) {
+    if (await stat(app).catch(() => null)) return `ELECTRON_RUN_AS_NODE=1 "${app}" "${script}"`
+  }
   throw new Error('Node.js is needed for the status line and was not found')
 }
 

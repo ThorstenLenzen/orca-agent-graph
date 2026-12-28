@@ -17,12 +17,15 @@ export const copilotHome = () => process.env.COPILOT_HOME || join(homedir(), '.c
 export function parseSession(text) {
   const byCall = new Map()
   const subs = new Map()
-  let prompt = null, context = null
+  let prompt = null, context = null, ended = false
   for (const line of String(text).split('\n')) {
     if (!line.trim()) continue
     let e
     try { e = JSON.parse(line) } catch { continue }
     const d = e.data ?? {}
+    // A closed terminal ends the session in the middle of a call; a resumed session writes on after its shutdown.
+    if (e.type === 'session.shutdown') ended = true
+    else if (e.type === 'user.message' || e.type === 'tool.execution_start') ended = false
     if (e.type === 'user.message') {
       if (e.agentId) continue // the task a subagent was given
       const t = typeof d.content === 'string' ? d.content.trim() : ''
@@ -43,7 +46,7 @@ export function parseSession(text) {
       }
     }
   }
-  return { byCall, context, subs: [...subs.values()] }
+  return { byCall, context, subs: [...subs.values()], ended }
 }
 
 const cache = new Map() // session file -> { sig, parsed }

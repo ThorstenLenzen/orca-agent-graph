@@ -2,11 +2,14 @@
 // derives the files each call touched and serves a graph model to the panel.
 
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve as resolvePath } from 'node:path'
 import { installStatusline, refreshStatusline, removeStatusline, statuslineByTerminal, statuslineContext, statuslineState } from './statusline.mjs'
+import { outputText, llmText, clip, gitSummary } from './output.mjs'
+import { committed, forgetAll, keepBefore, keptBefore, locate, textOf } from './diff.mjs'
 import { scanCopilot } from './copilot.mjs'
 
 const MAX_CALLS = 2000
@@ -145,6 +148,13 @@ export function filesInOutput(op, output) {
 const withOutput = (op, files, output) => {
   const found = op ? filesInOutput(op, output) : []
   return found.length ? [...new Set([...files.filter((f) => !/[*?]/.test(f)), ...found])] : files
+}
+
+/** The folder a command changes to before it does anything ("cd x && git add y"): the names after it are relative to it. */
+export function leadingDir(cmd) {
+  const m = /^\s*(?:cd|pushd|Set-Location)\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))\s*(?:&&|;|\r?\n)/i.exec(cmd ?? '')
+  const dir = (m?.[1] ?? m?.[2] ?? m?.[3] ?? '').replace(/\\/g, '/').replace(/\/+$/, '')
+  return /[$~%`*?]/.test(dir) || dir === '.' || dir === '-' ? '' : dir
 }
 
 /** One part per kind of operation in a compound shell command (e.g. a script run plus an rm), and per git subcommand. */
@@ -320,7 +330,7 @@ const norm = (p) => String(p).replace(/\\/g, '/')
 
 /** Copilot CLI's shell tool reports a failed command as a normal result whose text ends with "<shellId: 0 completed with exit code 1>". */
 const failedShell = (out) => {
-  const m = /exit code (-?\d+)>\s*$/.exec(String(out?.text_result_for_llm ?? ''))
+  const m = /exit code (-?\d+)>\s*$/.exec(String(llmText(out) ?? ''))
   return !!m && m[1] !== '0'
 }
 
@@ -361,6 +371,8 @@ export const scopeOf = (workspaceId, scope) => (scope === 'project' ? projectOf(
 
 // Orca names an editor tab after its file, so this file name is the tab's title.
 export const TAB_FILE = 'Agent.graph'
+// The diff tabs need files too; they only name a comparison, the texts stay with the plugin.
+export const DIFF_DIR = '.agent-graph'
 
 /** Keeps the tab file out of `git status` in every worktree of the repository, via .git/info/exclude. */
 export async function ignoreTabFile(root) {
@@ -377,9 +389,10 @@ export async function ignoreTabFile(root) {
   const file = join(gitDir, 'info', 'exclude')
   const cur = await readFile(file, 'utf8').catch(() => '')
   const lines = cur.split(/\r?\n/)
-  if (lines.includes(TAB_FILE)) return
+  const missing = [TAB_FILE, DIFF_DIR + '/'].filter((x) => !lines.includes(x))
+  if (!missing.length) return
   await mkdir(join(gitDir, 'info'), { recursive: true })
-  await writeFile(file, cur + (cur && !cur.endsWith('\n') ? '\n' : '') + '# Agent Graph tab\n' + TAB_FILE + '\n')
+  await writeFile(file, cur + (cur && !cur.endsWith('\n') ? '\n' : '') + '# Agent Graph tabs\n' + missing.join('\n') + '\n')
 }
 
 // Agent status hooks are an Orca setting; while they are off, no tool call reaches a plugin. The plugin API
@@ -472,6 +485,8 @@ export default async function activate(orca) {
     const term = event.terminalId ?? null
     if (term && !turnOf.has(term)) turnOf.set(term, 1)
     const out = event.output
+    const dir = leadingDir(command)
+    const inDir = (f) => (dir && !isAbsolute(norm(f)) && !f.startsWith('~') ? dir + '/' + norm(f).replace(/^(\.\/)+/, '') : norm(f))
     const base = {
       t: Date.now(),
       agent: event.agent,
@@ -483,15 +498,25 @@ export default async function activate(orca) {
       // answers with text either way and ends it with the exit code.
       err: typeof out === 'string' ? (event.agent === 'claude' || event.agent === 'copilot') && !tl.startsWith('mcp__') : !!(out && (out.is_error || out.isError || out.error || (event.agent === 'copilot' && failedShell(out))))
     }
+    // The whole command and its output, sent to the panel only when a card is opened (call.output).
+    const printed = command && out !== undefined ? clip(outputText(out)) : ''
+    const shell = command ? { full: clip(command), out: printed } : {}
+    const summary = (git, segment, files) => (git == null ? {} : { sum: gitSummary({ sub: git, segment, command, output: printed, files, failed: base.err }).slice(0, 200) })
     if (parts.length) {
-      return parts.map((pt, i) => ({ ...base, callId: event.callId ? (i ? event.callId + '#' + (i + 1) : event.callId) : null, files: withOutput(pt.op, pt.files, out).map(norm), mode: pt.mode, op: pt.op, cmd: pt.text.slice(0, 200), k: pt.k, git: pt.git, arg: pt.url }))
+      return parts.map((pt, i) => {
+        const named = withOutput(pt.op, pt.files, out).map(inDir)
+        return { ...base, ...shell, ...summary(pt.git, pt.text, named), callId: event.callId ? (i ? event.callId + '#' + (i + 1) : event.callId) : null, files: named, mode: pt.mode, op: pt.op, cmd: pt.text.slice(0, 200), k: pt.k, git: pt.git, arg: pt.url }
+      })
     }
     return [{
+      ...shell,
+      ...summary(git, segmentsOf(command).find((x) => /(^|\s)git(\.exe)?\s/.test(x)) ?? '', files.map(inDir)),
       ...base,
-      // Copilot CLI answers with { result_type, text_result_for_llm } instead of a typed object.
-      created: !!(out && typeof out === 'object' && (out.type === 'create' || (event.agent === 'copilot' && /^(Created file|Added \d+ file)/.test(out.text_result_for_llm ?? '')))),
+      // Copilot CLI answers with { resultType, textResultForLlm } instead of a typed object.
+      created: !!(out && typeof out === 'object' && (out.type === 'create' || (event.agent === 'copilot' && /^(Created file|Added \d+ file)/.test(llmText(out) ?? '')))),
       callId: event.callId ?? null,
-      files: files.map(norm),
+      // File tools name full paths, so only the names taken from a command change.
+      files: files.map(inDir),
       mode,
       op,
       cmd: command ? command.slice(0, 200) : null,
@@ -504,13 +529,34 @@ export default async function activate(orca) {
   const trim = () => { if (calls.length > MAX_CALLS) calls = calls.slice(-MAX_CALLS) }
   const isCall = (c, id) => c.callId === id || c.callId?.startsWith(id + '#')
 
+  const rootOfWs = (ws) => norm(ws?.split('::')[1] ?? '').replace(/\/+$/, '')
+  const fullPath = (file, root) => {
+    const p = process.platform === 'win32' ? file.replace(/^\/([a-z])\//i, (_, d) => d.toUpperCase() + ':/') : file
+    return isAbsolute(p) ? p : root ? root + '/' + p : null
+  }
+  // Returns nothing, so that the hook lets the call pass.
+  const keepChanged = async (records) => {
+    for (const c of records) {
+      if (c.mode !== 'write') continue
+      for (const f of c.files) {
+        const root = rootOfWs(await callId(c.ws))
+        const found = isAbsolute(f) || !root ? null : await locate(root, f)
+        const full = fullPath(found?.file ?? f, root)
+        if (full) await keepBefore(full)
+      }
+    }
+  }
+
   // Claude Code waits for this hook: only note the call and return nothing, which lets it pass.
   orca.hooks.on('agent.tool.before', (event) => {
     try {
       if (!event.callId) return // without an id the end of the call could not be matched
-      calls.push(...recordsOf(event).map((c) => ({ ...c, err: false, run: true })))
+      const records = recordsOf(event)
+      calls.push(...records.map((c) => ({ ...c, err: false, run: true })))
       trim()
       changed()
+      // The tool waits for this hook, so the files still have their old text.
+      return keepChanged(records)
     } catch (e) {
       orca.log(`hook failed: ${e instanceof Error ? e.message : e}`)
     }
@@ -634,7 +680,7 @@ export default async function activate(orca) {
         const text = session.byCall.get(id)
         if (!prompts.includes(text)) prompts.push(text)
         if (session.context) contexts[session.id] = session.context
-        return { ...c, p: prompts.indexOf(text), s: session.id }
+        return { ...c, p: prompts.indexOf(text), s: session.id, ...(session.ended && c.run ? { run: false, unfinished: true } : {}) }
       })
       for (const s of sessions) subs.push(...s.subs)
     }
@@ -657,7 +703,57 @@ export default async function activate(orca) {
     for (const a of [...(open ?? []), ...list.map((c) => ({ terminalId: c.term, agent: c.agent }))]) {
       if (a.agent === 'claude' && noted.has(a.terminalId)) live[a.terminalId] = noted.get(a.terminalId)
     }
+    // Commands and outputs can be long: the graph only says which cards have them.
+    list = list.map(({ full, out, ...c }) => (full ? { ...c, shell: true } : c))
     return { at: Date.now(), open, live, prompts, contexts, outcomes: Object.fromEntries(outcomes), calls: list, agents: [...agents.values()].filter((a) => inView(a.workspaceId, view)), view: view.id, subs: shownSubs.map(({ ids, ...rest }) => ({ ...rest, calls: ids.length })) }
+  })
+
+  // A changed file beside its earlier text, in an editor tab of its own.
+  const diffs = new Map() // id -> what diff.read answers
+  const cleared = new Set() // workspaces whose old placeholder files are gone
+  orca.panels.handle('file.diff', async (input) => {
+    const { path } = asObject(input)
+    if (typeof path !== 'string' || !path) return { opened: false, error: 'No file given' }
+    const file = norm(path)
+    const call = resolvePaths(calls).reverse().find((c) => c.ws && c.files.includes(file))
+    const ws = call && (await callId(call.ws)), root = rootOfWs(ws)
+    if (!root) return { opened: false, error: 'No workspace known for this file' }
+    try {
+      const found = isAbsolute(file) ? null : await locate(root, file)
+      const full = fullPath(found?.file ?? file, root), inside = full.toLowerCase().startsWith(root.toLowerCase() + '/')
+      const kept = keptBefore(full), now = await textOf(full)
+      if (kept === undefined && !inside) return { opened: false, error: 'The earlier text of this file was not seen' }
+      const old = kept !== undefined ? kept : await committed(root, full.slice(root.length + 1))
+      // Other line endings alone are no change worth showing.
+      const plain = (t) => t?.replace(/\r\n/g, '\n') ?? null
+      if (plain(old) === plain(now)) return { opened: false, error: 'No difference' }
+      const id = createHash('sha1').update(ws + '\n' + full).digest('hex').slice(0, 10), name = full.split('/').pop()
+      diffs.set(id, {
+        path: full, name, old: old ?? '', new: now ?? '', openable: inside && now !== null,
+        source: kept !== undefined ? 'changed by the agent' : 'compared with the last commit',
+        oldLabel: kept !== undefined ? 'Before the agent' : 'Last commit', newLabel: now === null ? 'Deleted' : 'Now'
+      })
+      if (!cleared.has(root)) { cleared.add(root); await rm(join(root, DIFF_DIR), { recursive: true, force: true }) }
+      await ignoreTabFile(root)
+      await mkdir(join(root, DIFF_DIR, id), { recursive: true })
+      // A new time in the file makes a tab that is already open load again.
+      await writeFile(join(root, DIFF_DIR, id, name + '.agentdiff'), JSON.stringify({ id, at: Date.now() }))
+      await orca.host.call('editor.open', { workspaceId: ws, path: `${DIFF_DIR}/${id}/${name}.agentdiff` })
+      return { opened: true }
+    } catch (e) {
+      return { opened: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  orca.panels.handle('diff.read', async (input) => {
+    const found = diffs.get(asObject(input).id)
+    return found ? { found: true, ...found } : { found: false }
+  })
+
+  // The whole command of a card and what it printed.
+  orca.panels.handle('call.output', async (input) => {
+    const { id } = asObject(input)
+    const call = calls.findLast((c) => c.full && String(c.callId ?? c.t) === id)
+    return call ? { found: true, command: call.full, output: call.out, running: !!call.run } : { found: false }
   })
 
   // The Compact and Clear buttons type the slash command into the agent's terminal. Only these two, and only
@@ -713,9 +809,20 @@ export default async function activate(orca) {
     if (!call) return { opened: false, error: 'No workspace known for this file' }
     let root = norm(call.ws.split('::')[1] ?? '')
     while (root.endsWith('/')) root = root.slice(0, -1)
-    if (!root || full.toLowerCase().indexOf(root.toLowerCase() + '/') !== 0) return { opened: false, error: 'File is outside the workspace' }
+    let inside
+    if (!isAbsolute(full)) {
+      // A name from a shell command whose folder is not known: it may be the workspace's own.
+      if (full.startsWith('~') || full.split('/').includes('..')) return { opened: false, error: 'File is outside the workspace' }
+      if (!root) return { opened: false, error: 'No workspace known for this file' }
+      const found = await locate(root, full)
+      if (found.error) return { opened: false, error: found.error }
+      inside = found.file
+    } else {
+      if (!root || full.toLowerCase().indexOf(root.toLowerCase() + '/') !== 0) return { opened: false, error: 'File is outside the workspace' }
+      inside = full.slice(root.length + 1)
+    }
     try {
-      await orca.host.call('editor.open', { workspaceId: call.ws, path: full.slice(root.length + 1) })
+      await orca.host.call('editor.open', { workspaceId: call.ws, path: inside })
       return { opened: true }
     } catch (e) {
       return { opened: false, error: e instanceof Error ? e.message : String(e) }
@@ -806,6 +913,7 @@ export default async function activate(orca) {
   orca.panels.handle('graph.clear', async (input) => {
     const view = await viewOf(asObject(input))
     calls = calls.filter((c) => !inView(c.ws, view))
+    forgetAll() // a comparison from now on starts from what the agent finds now
     changed()
     return { ok: true }
   })

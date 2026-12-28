@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "agent-file-graph",
   "name": "Agent File Graph",
-  "version": "0.9.3",
+  "version": "0.10.0",
   "description": "Live graph of your agents, their tool calls and the files they read or change. Inspired by the Agent Graph in GitKraken Kepler; tested on Linux and Windows with Claude Code and GitHub Copilot CLI.",
   "license": "MIT",
   "engines": {
@@ -30,8 +30,8 @@
     "statusBarItems": [
       {
         "id": "tab",
-        "text": "Graph tab",
-        "icon": "layers",
+        "text": "Agent-Graph tab",
+        "icon": "agent",
         "tooltip": "Open Agent Graph in an editor tab",
         "command": "agentFileGraph.openTab"
       }
@@ -65,6 +65,16 @@
         "entry": "panel/index.html",
         "priority": "default",
         "frame": "isolated"
+      },
+      {
+        "id": "diff",
+        "title": "Changes",
+        "extensions": [
+          ".agentdiff"
+        ],
+        "entry": "panel/diff.html",
+        "priority": "default",
+        "frame": "isolated"
       }
     ]
   },
@@ -95,15 +105,27 @@
   },
   "screenshots": [
     {
-      "path": "assets/screenshot-turn.png",
-      "alt": "The graph in an editor tab: a running turn with its tool calls and files, and statistics on the right",
-      "caption": "The current turn with its tool calls and files",
+      "path": "assets/screenshot-window.png",
+      "alt": "Orca with a source file open and the graph in the right sidebar; one agent is working, another waits for you",
+      "caption": "Right next to your code",
       "theme": "dark"
     },
     {
-      "path": "assets/screenshot-panel.png",
-      "alt": "The graph in Orca's right sidebar next to an open source file",
-      "caption": "In the sidebar, next to your code",
+      "path": "assets/screenshot-diff.png",
+      "alt": "A changed file card and the comparison it opens: the file before the agent and now, side by side",
+      "caption": "Double-click a file to see what changed",
+      "theme": "dark"
+    },
+    {
+      "path": "assets/screenshot-agents.png",
+      "alt": "Two agents with their tool calls and files, with context, statistics and tool spectrum",
+      "caption": "Every agent at a glance",
+      "theme": "dark"
+    },
+    {
+      "path": "assets/screenshot-output.png",
+      "alt": "A script card and the window with the whole command and its output",
+      "caption": "Know what really ran",
       "theme": "dark"
     }
   ]

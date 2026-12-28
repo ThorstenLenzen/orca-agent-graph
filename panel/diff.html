@@ -1,0 +1,252 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  /* The same theme variables and shapes as the graph (index.html). */
+  :root { color-scheme: light dark; font: 12px/1.3 var(--ff, system-ui, sans-serif);
+    --fg: var(--orca-foreground, CanvasText); --bg: var(--orca-background, Canvas);
+    --accent: var(--orca-ring, #7c8cff);
+    --line: color-mix(in srgb, var(--fg) 18%, transparent);
+    --dim: var(--orca-muted-foreground, color-mix(in srgb, var(--fg) 60%, transparent));
+    --add: #3ecf6e; --del: #ff5b5b; }
+  :root.dark { color-scheme: dark; }
+  :root.light { color-scheme: light; --add: #1f9d52; --del: #d63a3a; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
+  body { display: flex; flex-direction: column; gap: 8px; padding: 10px; box-sizing: border-box; }
+  button { font: inherit; }
+  header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .name { min-width: 0; flex: 1; }
+  .name b { font-size: 13px; }
+  .name span { display: block; color: var(--dim); font-size: 10.5px; word-break: break-all; }
+  .count { font-weight: 700; }
+  .count.add { color: var(--add); }
+  .count.del { color: var(--del); }
+  .seg { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 999px; border: 1px solid var(--line); background: color-mix(in srgb, var(--fg) 5%, transparent); }
+  .seg::before { content: ''; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 999px; box-sizing: border-box;
+    border: 1px solid color-mix(in srgb, var(--accent) 70%, transparent); background: color-mix(in srgb, var(--accent) 25%, transparent); transition: transform .2s; }
+  .seg:has(button:last-child.on)::before { transform: translateX(100%); }
+  .seg button { position: relative; height: 24px; padding: 0 12px; display: grid; place-items: center; border: 0; border-radius: 999px; background: none; color: var(--dim); cursor: pointer; white-space: nowrap; }
+  .seg button:hover, .seg button.on { color: var(--fg); }
+  .icb { width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--dim); cursor: pointer; }
+  .icb:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg); }
+  .icb[hidden] { display: none; }
+  .icb[aria-disabled] { opacity: .35; cursor: default; }
+  .icb[aria-disabled]:hover { background: none; color: var(--dim); }
+  /* Tooltips in the shape of the graph's. */
+  [data-tip] { position: relative; }
+  [data-tip]:hover::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; padding: 5px 9px; white-space: nowrap; pointer-events: none;
+    border-radius: 8px; border: 1px solid var(--line); background: var(--orca-popover, var(--bg)); color: var(--fg); font: 11px/1.3 var(--ff, system-ui, sans-serif); box-shadow: 0 4px 14px rgba(0,0,0,.3); }
+  .seg button[data-tip] { position: relative; }
+  /* Two boxes side by side, drawn behind one scroll area so both sides stay level. --sb: the width of its scrollbar. */
+  #box { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; --sb: 0px; --between: 8px; }
+  #frames { position: absolute; inset: 0 var(--sb) 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--between); }
+  #frames i { border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--fg) 3%, transparent); }
+  #box.one #frames { grid-template-columns: 1fr; }
+  #box.one #frames i + i { display: none; }
+  #heads { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: var(--between); margin-right: var(--sb); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+  #heads span { margin: 1px 1px 0; padding: 8px 12px; border-bottom: 1px solid var(--line); border-radius: 9px 9px 0 0; background: color-mix(in srgb, var(--fg) 6%, transparent); }
+  #heads[hidden] { display: none; }
+  /* One scroll area for both sides, so they stay level; long lines wrap. */
+  #rows { position: relative; flex: 1; min-height: 0; overflow: auto; margin: 1px 0 9px; scroll-padding: 5px 0; padding: 5px 0; font: 11.5px/1.55 ui-monospace, Consolas, monospace; tab-size: 4; }
+  .row { display: grid; }
+  .split .row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--between); }
+  .side { display: grid; grid-template-columns: 46px 16px minmax(0, 1fr); }
+  /* Where a side has no line: one rounded field over all such lines in a row. */
+  .fill { grid-column: 1 / -1; margin: 0 6px; min-height: 1.55em; background: color-mix(in srgb, var(--fg) 6%, transparent); }
+  .fill.top { margin-top: 1px; border-radius: 8px 8px 0 0; }
+  .fill.bot { margin-bottom: 1px; border-radius: 0 0 8px 8px; }
+  .fill.top.bot { border-radius: 8px; }
+  .one .row { grid-template-columns: 46px 46px 18px minmax(0, 1fr); }
+  .no { padding: 0 8px; text-align: right; color: var(--dim); user-select: none; opacity: .75; }
+  .sign { text-align: center; user-select: none; }
+  .code { padding-right: 8px; white-space: pre-wrap; word-break: break-all; }
+  /* Removed and added lines are told apart by the colour of their text, the changed words by weight. */
+  .add { color: var(--add); }
+  .del { color: var(--del); }
+  .no.add, .no.del { color: var(--dim); }
+  mark { background: none; color: inherit; font-weight: 800; text-decoration: underline; text-underline-offset: 2px; }
+  .gap { display: block; width: calc(100% - 12px); margin: 3px 6px; padding: 2px 0; border-radius: 8px; border: 1px dashed var(--line); background: none; color: var(--dim); cursor: pointer; font-size: 10.5px; }
+  .split .gaps { display: grid; grid-template-columns: 1fr 1fr; gap: var(--between); }
+  .gap:hover { color: var(--fg); border-color: var(--accent); }
+  #msg { padding: 16px; color: var(--dim); }
+</style>
+<header>
+  <div class="name"><b id="file"></b><span id="info"></span></div>
+  <span class="count add" id="nadd"></span><span class="count del" id="ndel"></span>
+  <div class="seg" id="mode"><button data-mode="split" data-tip="Side by side" aria-label="Side by side"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18"/></svg></button><button data-mode="one" data-tip="One column" aria-label="One column"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18"/></svg></button></div>
+  <button class="icb" id="swap" data-tip="Swap the sides" aria-label="Swap the sides"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg></button>
+  <button class="icb" id="open" data-tip="Open the file" aria-label="Open the file" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></button>
+</header>
+<div id="box"><div id="frames"><i></i><i></i></div><div id="heads"><span></span><span></span></div><div id="rows"><div id="msg">Loading…</div></div></div>
+<script>
+const api = window.orca
+const $ = (id) => document.getElementById(id)
+const CONTEXT = 3
+const view = { mode: 'split', swapped: false }
+let data = null, ops = [], opened = new Set()
+
+/** Myers' shortest edit script: [['=' | '-' | '+', item]]. Too different texts count as replaced as a whole. */
+function diff(a, b) {
+  let s = 0, e = 0
+  while (s < a.length && s < b.length && a[s] === b[s]) s++
+  while (e < a.length - s && e < b.length - s && a[a.length - 1 - e] === b[b.length - 1 - e]) e++
+  const x = a.slice(s, a.length - e), y = b.slice(s, b.length - e), N = x.length, M = y.length
+  const max = Math.min(N + M, 3000), trace = []
+  let v = { 1: 0 }, found = -1
+  for (let d = 0; d <= max && found < 0; d++) {
+    trace.push(v)
+    const next = { ...v }
+    for (let k = -d; k <= d; k += 2) {
+      let i = k === -d || (k !== d && next[k - 1] < next[k + 1]) ? next[k + 1] : next[k - 1] + 1
+      while (i < N && i - k < M && x[i] === y[i - k]) i++
+      next[k] = i
+      if (i >= N && i - k >= M) { found = d; break }
+    }
+    v = next
+  }
+  const mid = []
+  if (found < 0) mid.push(...x.map((t) => ['-', t]), ...y.map((t) => ['+', t]))
+  else {
+    let i = N, j = M
+    for (let d = found; d > 0; d--) {
+      const p = trace[d], k = i - j
+      const down = k === -d || (k !== d && p[k - 1] < p[k + 1]), pk = down ? k + 1 : k - 1, pi = p[pk] ?? 0, pj = pi - pk
+      while (i > pi && j > pj && x[i - 1] === y[j - 1]) { mid.push(['=', x[--i]]); j-- }
+      if (down) mid.push(['+', y[--j]]); else mid.push(['-', x[--i]])
+    }
+    while (i > 0 && j > 0) { mid.push(['=', x[--i]]); j-- }
+    mid.reverse()
+  }
+  return [...a.slice(0, s).map((t) => ['=', t]), ...mid, ...a.slice(a.length - e).map((t) => ['=', t])]
+}
+
+const esc = (s) => s.replace(/[&<>]/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[m]))
+const lines = (text) => { const l = text.replace(/\r\n/g, '\n').split('\n'); if (l[l.length - 1] === '') l.pop(); return l }
+
+// The words that changed inside a pair of lines, if the two still have enough in common.
+function words(left, right) {
+  const cut = (t) => t.match(/\w+|\s+|[^\w\s]/g) ?? []
+  const d = diff(cut(left), cut(right))
+  const same = d.filter((o) => o[0] === '=' && o[1].trim()).length
+  if (same * 4 < d.filter((o) => o[1].trim()).length) return [esc(left), esc(right)]
+  const side = (sign) => d.filter((o) => o[0] === '=' || o[0] === sign).map((o) => (o[0] === '=' ? esc(o[1]) : '<mark>' + esc(o[1]) + '</mark>')).join('').replace(/<\/mark><mark>/g, '')
+  return [side('-'), side('+')]
+}
+
+// Rows: { old, new } with number and text on each side; a changed block pairs removed with added lines.
+function rowsOf() {
+  const rows = []
+  let o = 0, n = 0, del = [], add = []
+  const flush = () => {
+    for (let i = 0; i < Math.max(del.length, add.length); i++) {
+      const l = del[i], r = add[i]
+      if (l && r) [l.html, r.html] = words(l.text, r.text)
+      rows.push({ changed: true, old: l, new: r })
+    }
+    del = []; add = []
+  }
+  for (const [sign, text] of ops) {
+    if (sign === '-') del.push({ no: ++o, text, html: esc(text) })
+    else if (sign === '+') add.push({ no: ++n, text, html: esc(text) })
+    else { flush(); rows.push({ changed: false, old: { no: ++o, text, html: esc(text) }, new: { no: ++n, text, html: esc(text) } }) }
+  }
+  flush()
+  return rows
+}
+
+function render() {
+  for (const b of document.querySelectorAll('#mode button')) b.classList.toggle('on', b.dataset.mode === view.mode)
+  // One column has no sides to swap: the button stays in its place, switched off.
+  const sides = view.mode === 'split'
+  $('swap').toggleAttribute('aria-disabled', !sides)
+  $('swap').dataset.tip = sides ? 'Swap the sides' : 'Only side by side has sides to swap'
+  $('heads').hidden = view.mode !== 'split'
+  if (!data) return
+  const heads = [data.oldLabel, data.newLabel]
+  if (view.swapped) heads.reverse()
+  $('heads').firstChild.textContent = heads[0]; $('heads').lastChild.textContent = heads[1]
+  const rows = rowsOf()
+  const near = rows.map(() => false)
+  rows.forEach((r, i) => { if (r.changed) for (let k = Math.max(0, i - CONTEXT); k <= i + CONTEXT && k < rows.length; k++) near[k] = true })
+  const num = (c) => '<span class="no">' + (c?.no ?? '') + '</span>'
+  // One side of a line, or its part of the field that stands where this side has none.
+  const side = (at, key, cls, sign) => {
+    const c = rows[at][key]
+    if (!c) return '<div class="side"><span class="fill' + (at && rows[at - 1][key] ? ' top' : at ? '' : ' top') + (rows[at + 1] && !rows[at + 1][key] ? '' : ' bot') + '"></span></div>'
+    return '<div class="side"><span class="no">' + c.no + '</span><span class="sign ' + cls + '">' + (cls ? sign : '') + '</span><span class="code ' + cls + '">' + c.html + '</span></div>'
+  }
+  const line = (o, n, sign, cls, html) => '<div class="row"><span class="no ' + cls + '">' + o + '</span><span class="no ' + cls + '">' + n + '</span><span class="sign ' + cls + '">' + sign + '</span><span class="code ' + cls + '">' + html + '</span></div>'
+  let out = ''
+  for (let i = 0; i < rows.length; i++) {
+    if (!near[i] && !opened.has(i)) {
+      let j = i
+      while (j < rows.length && !near[j]) j++
+      // A single line is no longer than the bar that would stand for it.
+      if (j - i > 1) {
+        const bar = '<button class="gap" data-from="' + i + '" data-to="' + j + '">⋯ ' + (j - i) + ' unchanged lines</button>'
+        out += view.mode === 'split' ? '<div class="gaps">' + bar + bar + '</div>' : bar
+        i = j - 1; continue
+      }
+    }
+    const r = rows[i]
+    if (view.mode === 'split') {
+      const left = side(i, 'old', r.changed ? 'del' : '', '−'), right = side(i, 'new', r.changed ? 'add' : '', '+')
+      out += '<div class="row">' + (view.swapped ? right + left : left + right) + '</div>'
+    } else if (!r.changed) out += line(r.old.no, r.new.no, '', '', r.old.html)
+    else {
+      // All removed lines of a block, then all added ones.
+      let j = i
+      while (j < rows.length && rows[j].changed) j++
+      for (const x of rows.slice(i, j)) if (x.old) out += line(x.old.no, '', '−', 'del', x.old.html)
+      for (const x of rows.slice(i, j)) if (x.new) out += line('', x.new.no, '+', 'add', x.new.html)
+      i = j - 1
+    }
+  }
+  $('rows').className = view.mode === 'split' ? 'split' : 'one'
+  $('rows').innerHTML = out || '<div id="msg">Both are empty.</div>'
+  $('box').className = view.mode === 'split' ? '' : 'one'
+  fit()
+  for (const b of $('rows').querySelectorAll('.gap')) b.onclick = () => {
+    const top = $('rows').scrollTop
+    for (let i = Number(b.dataset.from); i < Number(b.dataset.to); i++) opened.add(i)
+    render(); $('rows').scrollTop = top
+  }
+}
+
+// The boxes and their heads end where the scrollbar begins.
+const fit = () => $('box').style.setProperty('--sb', $('rows').offsetWidth - $('rows').clientWidth + 'px')
+new ResizeObserver(fit).observe($('rows'))
+
+const say = (text) => { data = null; $('rows').innerHTML = '<div id="msg">' + esc(text) + '</div>' }
+
+async function load(doc) {
+  // The settings of the graph say how a comparison opens; the buttons here change only what is shown now.
+  try { view.mode = (await api.host.call('storage.get', { key: 'diff.mode' }))?.value === 'one' ? 'one' : 'split' } catch {}
+  let id
+  try { id = JSON.parse(doc.content.text).id } catch { return say('This is not a diff of Agent Graph.') }
+  let r
+  try { r = await api.plugin.request('diff.read', { id }) } catch (e) { return say('Not available: ' + (e.message || e)) }
+  if (!r.found) return say('This comparison is no longer available. Double-click the file in the graph again.')
+  data = r; opened = new Set()
+  ops = diff(lines(r.old), lines(r.new))
+  $('file').textContent = r.name
+  $('info').textContent = r.path + ' · ' + r.source
+  $('nadd').textContent = '+' + ops.filter((o) => o[0] === '+').length
+  $('ndel').textContent = '−' + ops.filter((o) => o[0] === '-').length
+  $('open').hidden = !r.openable
+  render()
+}
+
+const save = () => api.host.call('storage.set', { key: 'diff.swapped', value: view.swapped }).catch(() => {})
+for (const b of document.querySelectorAll('#mode button')) b.onclick = () => { view.mode = b.dataset.mode; opened = new Set(); render() }
+$('swap').onclick = () => { if ($('swap').hasAttribute('aria-disabled')) return; view.swapped = !view.swapped; render(); save() }
+$('open').onclick = () => api.plugin.request('file.open', { path: data.path }).catch(() => {})
+
+async function start() {
+  try {
+    view.swapped = (await api.host.call('storage.get', { key: 'diff.swapped' }))?.value === true
+  } catch {}
+  render()
+  api.document.onDidChange(load)
+}
+start()
+</script>

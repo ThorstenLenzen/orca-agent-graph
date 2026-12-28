@@ -96,18 +96,36 @@
   .ibtn:hover { background: color-mix(in srgb, var(--fg) 14%, transparent); }
   h4 { margin: 10px 0 4px; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); }
   .bar { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
-  .bar span { width: 54px; flex: none; }
+  .bar span { width: 60px; flex: none; }
   .bar .track { flex: 1; min-width: 20px; }
   .bar i { display: block; height: 7px; border-radius: 3px; }
   pre { white-space: pre-wrap; word-break: break-all; font: 10.5px ui-monospace, monospace; margin: 4px 0; max-height: 40vh; overflow: auto; }
   .none { display: flex; justify-content: center; padding: 4px 0; color: var(--dim); opacity: .6; }
   .cmds { text-align: right; }
-  .box [data-cmd][aria-disabled] { opacity: .35; cursor: default; }
+  .box .ibtn[aria-disabled] { opacity: .35; cursor: default; }
   .dlg p { margin: 0 0 10px; line-height: 1.45; }
   .dlg p.note { padding: 8px 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, #f0883e 60%, transparent); background: color-mix(in srgb, #f0883e 12%, transparent); }
   .dlg .end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
   #confirm { position: fixed; inset: 0; z-index: 21; display: grid; place-items: center; background: rgba(0,0,0,.45); }
   #confirm[hidden] { display: none; }
+  #outm { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(0,0,0,.45); }
+  #outm[hidden] { display: none; }
+  #outm .dlg { width: min(760px, calc(100vw - 24px)); outline: none; }
+  .outhead { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
+  #outm pre { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; user-select: text; cursor: text; }
+  #outcmd { max-height: 22vh; }
+  #tabseg { margin-bottom: 4px; }
+  .areahead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 0 8px; color: var(--dim); }
+  .areahead button { display: flex; align-items: center; gap: 5px; flex: none; }
+  .area { position: relative; margin-top: 6px; border-radius: 10px; cursor: grab; touch-action: none; user-select: none; }
+  .area > div { zoom: .78; pointer-events: none; }
+  .area pre { max-height: 62px; overflow: hidden; }
+  .area .box > h4 .sp { display: none; } /* the eye sits there */
+  .area:hover .box, .area:focus-visible .box { border-color: var(--accent); }
+  .area.off > div { opacity: .35; }
+  .area.drag { cursor: grabbing; }
+  .area.drag .box { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .area .eye { position: absolute; top: 4px; right: 4px; background: var(--orca-popover, var(--bg)); }
   #modal, #helpm { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(0,0,0,.45); }
   #modal[hidden], #helpm[hidden] { display: none; }
   .dlg { width: min(340px, calc(100vw - 24px)); box-sizing: border-box; padding: 14px 16px 16px; border-radius: 12px; background: var(--orca-popover, color-mix(in srgb, var(--fg) 8%, var(--bg)));
@@ -175,6 +193,8 @@
 </main>
 <div id="modal" hidden data-help="settings"><div class="dlg" role="dialog" aria-label="Settings">
   <h3><span class="only-side">Side panel settings</span><span class="only-tab">Tab settings</span> <button class="icb" id="mx" data-tip="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></h3>
+  <div class="seg" id="tabseg"><button data-tab="general" class="on">General</button><button data-tab="areas">Status area</button></div>
+  <div id="pg-general">
   <label class="row" for="size">Card size</label>
   <div class="rng"><input id="size" type="range" min="60" max="140" step="5" value="100"><output id="sizeo">100 %</output></div>
   <label class="row" for="fold">Keep this many turns open</label>
@@ -191,14 +211,21 @@
   <div class="seg" id="scopeseg"><button data-scope="worktree">Worktree</button><button data-scope="project">Project</button></div>
   <label class="row">File cards</label>
   <div class="seg" id="fileseg"><button data-files="shared">Shared</button><button data-files="percall">Per call</button></div>
+  <label class="row">Changed files open (side panel and tab)</label>
+  <div class="seg" id="diffseg"><button data-diff="split">Side by side</button><button data-diff="one">One column</button></div>
   <label class="row">Layout direction</label>
   <div class="seg" id="dirseg"><button data-dir="TB">Top → bottom</button><button data-dir="LR">Left → right</button></div>
+  </div>
+  <div id="pg-areas" hidden>
+    <div class="areahead"><span>Drag to reorder, the eye hides.</span><button class="ibtn" id="areareset" data-tip="Back to the default order, all shown"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg><span style="line-height:14px">Reset</span></button></div>
+    <div id="arealist"></div>
+  </div>
 </div></div>
 <div id="helpm" hidden><div class="dlg help" role="dialog" aria-label="Help">
   <h3><span class="only-side">Agent Graph — side panel</span><span class="only-tab">Agent Graph — tab</span> <button class="icb" id="hx" data-tip="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></h3>
   <p class="note"><b>Terminal only.</b> The graph shows agents that run as a CLI in an Orca terminal. Agents in a <b>chat</b> window do not appear: Orca does not report their tool calls to plugins.</p>
   <p><b>Open the graph in a tab</b> (more room): the arrow button <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline;width:13px;height:13px;vertical-align:-2px"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg> in the side panel's toolbar, <b>Graph tab</b> in Orca's status bar at the bottom (picture), or the command <b>Agent File Graph: Open as tab</b>.</p>
-  <img class="shot" src="help/statusbar.png" alt="Graph tab in Orca's status bar">
+  <img class="shot" src="help/statusbar.png" alt="Agent-Graph tab in Orca's status bar">
   <section id="h-what"><h4>What you see</h4>
     <p>The graph traces what AI coding agents do. Every agent that runs as a CLI in an Orca terminal gets its own flow: the <b>agent</b>, one <b>turn</b> per prompt, the <b>tool calls</b> of that turn, and the <b>files</b> those calls touched. It updates live while the agent works. You see the agents of the worktree you have open, and the view switches when you open another one. <b>Settings → Show graph for → Project</b> puts all worktrees of the project into one graph.</p>
     <p>The plugin listens to the tool calls that Orca reports. It has been tested with <b>Claude Code</b> only. Other CLI agents name their tools differently, so their cards may show as Think / other, and the <b>Subagents</b> layer does not work for them (see below).</p>
@@ -209,7 +236,7 @@
     <p>Agent Graph runs in two places. Both show the same recorded calls, and you can use either one or both.</p>
     <ul>
       <li><b>Side panel</b>: in Orca's right sidebar. Top → bottom by default, status area at the bottom.</li>
-      <li><b>Tab</b>: in the editor area. Left → right by default, status area on the right. Open it with the arrow button in the side panel's toolbar, with <b>Graph tab</b> in Orca's status bar, or with the command <b>Agent File Graph: Open as tab</b>.</li>
+      <li><b>Tab</b>: in the editor area. Left → right by default, status area on the right. Open it with the arrow button in the side panel's toolbar, with <b>Agent-Graph tab</b> in Orca's status bar, or with the command <b>Agent File Graph: Open as tab</b>.</li>
     </ul>
     <p>Each has its <b>own settings</b> (card size, open turns, display, worktree or project, layout direction, grouping). Only the desktop notification is one switch for both. Each has its own help, which opens on top of the view you are in.</p>
     <p>Orca can only open a tab for a file, so opening the tab creates an empty file <code>Agent.graph</code> in the worktree root and lists it in <code>.git/info/exclude</code>, so it is not committed. Orca shows the file path above the graph. You may delete the file once the tab is closed.</p>
@@ -239,7 +266,7 @@
       <li>A file card shows an icon for its type (from Material Icon Theme), drawn in the colour of the card</li>
       <li>Files: <span class="sw" style="background:#8b93a1"></span>only read &nbsp; <span class="sw" style="background:#ee9b3a"></span>changed &nbsp; <span class="sw" style="background:#3ecf6e"></span>created &nbsp; <span class="sw" style="background:#ee6b6b"></span>deleted &nbsp; <span class="sw" style="background:#c58af0"></span>moved, or read by several agents</li>
     </ul>
-    <p>Shell commands are recognised: <code>rm</code> and <code>mv</code> give Delete and Move cards with their files (names hidden in a loop, variable or pattern are read from the output, if the command prints them, as <code>rm -v</code> does); <code>git</code> calls become Git cards (<b>git commit</b>, <b>git push</b> …, with the files of <code>git add</code> and <code>git restore</code>; <code>git add</code> and <code>git commit</code> only record files, so they do not label them CHANGED); <code>curl</code> and <code>wget</code> count as Fetch with the URL; a script run (<code>./deploy.sh</code>, <code>python x.py</code>, <code>npm run build</code>, <code>make</code>) becomes a Script card and the script file hangs below it. MCP tools show the server name as title and the tool name below. Skills show the skill name. One shell command that does several kinds of things, for example runs a script and then deletes a file, is shown as one card per kind, in the order of the command; different git subcommands (<b>git add</b>, then <b>git commit</b>) get one card each. The plugin sees the call, not what a script does inside, so git commands run by a script are not listed. Under a card the second line shows the file, command or search pattern; hover a card to read it in full.</p>
+    <p>Shell commands are recognised: <code>rm</code> and <code>mv</code> give Delete and Move cards with their files (names hidden in a loop, variable or pattern are read from the output, if the command prints them, as <code>rm -v</code> does); <code>git</code> calls become Git cards (<b>git commit</b>, <b>git push</b> …, with the files of <code>git add</code> and <code>git restore</code>; <code>git add</code> and <code>git commit</code> only record files, so they do not label them CHANGED); <code>curl</code> and <code>wget</code> count as Fetch with the URL; a script run (<code>./deploy.sh</code>, <code>python x.py</code>, <code>npm run build</code>, <code>make</code>) becomes a Script card and the script file hangs below it. MCP tools show the server name as title and the tool name below. Skills show the skill name. One shell command that does several kinds of things, for example runs a script and then deletes a file, is shown as one card per kind, in the order of the command; different git subcommands (<b>git add</b>, then <b>git commit</b>) get one card each. The plugin sees the call, not what a script does inside, so git commands run by a script are not listed. Under a card the second line shows the file, command or search pattern; hover a card to read it in full. A git card says what came out instead: <b>status</b> the branch and how many files changed, <b>add</b> the files, <b>commit</b> the message and notable flags, <b>log</b> the first line, <b>push</b> the branch update. <kbd>Double-click</kbd> a Git, Execute or Script card (or another card of a shell command) to see the whole command and its output, each with a <b>Copy</b> button. One command shown as several cards has one output for all of them. Commands and outputs are kept in memory only, very long ones shortened in the middle.</p>
   </section>
   <section id="h-needs"><h4>When an agent needs you</h4>
     <p>An agent that waits for your answer or a permission glows orange and shows <b>NEEDS YOU</b>. Click the card to jump to its terminal. In Settings you can also get a desktop notification.</p>
@@ -252,7 +279,7 @@
     <img class="only-tab" src="help/tab-subagents.png" alt="Subagent nodes with their own calls, left to right">
   </section>
   <section id="h-files"><h4>Files and connections</h4>
-    <p>Dashed lines show who started what. Faint lines lead to the files a call touched: coloured by what happened to the file (see the colour list above), grey for reads. The label on a file card says it too: CHANGED, CREATED, DELETED or MOVED. If a file was changed and later deleted, the last action counts. With <b>Per call</b> (see Settings) the label says what that one call did. Hover or select a card to bring its connections forward and fade the rest. <kbd>Double-click</kbd> a file card to open it in an editor tab. Shell commands often name a file without its folder; it is matched to the full path seen elsewhere in the same worktree, as long as only one path fits.</p>
+    <p>Dashed lines show who started what. Faint lines lead to the files a call touched: coloured by what happened to the file (see the colour list above), grey for reads. The label on a file card says it too: CHANGED, CREATED, DELETED or MOVED. If a file was changed and later deleted, the last action counts. With <b>Per call</b> (see Settings) the label says what that one call did. Hover or select a card to bring its connections forward and fade the rest. <kbd>Double-click</kbd> a file card to open it in an editor tab (only files inside the workspace). A file that was <b>changed</b>, <b>deleted</b> or <b>moved</b> opens as a comparison in a tab of its own: <b>Side by side</b> (earlier left, now right; the arrows swap the sides) or <b>One column</b> with <b>−</b> and <b>+</b> lines. Which of the two it opens in is set under <b>Settings → Changed files open</b>; the two buttons in the tab switch for that tab only. It shows what changed since before the agent's first change with its file tools; for changes made by shell scripts, since the last commit. Long unchanged parts are folded, click to unfold. If there is nothing to compare, the file opens. The plugin keeps the earlier texts in memory only; the folder <code>.agent-graph</code> in the workspace holds placeholders for these tabs and is kept out of git. Shell commands often name a file without its folder; it is matched to the full path seen elsewhere in the same worktree, as long as only one path fits.</p>
     <img class="only-side" src="help/files.png" alt="Files with their connections">
     <img class="only-tab" src="help/tab-files.png" alt="Files with their connections, left to right">
   </section>
@@ -270,19 +297,20 @@
   <section id="h-status"><h4>Status area</h4>
     <p class="only-side">The area under the graph is shown or hidden with the Statistics button. Drag the thin divider above it to change its height, double-click the divider to fit it to the content. In a wide panel the boxes sit side by side, in a narrow one they stack. It contains:</p>
     <p class="only-tab">The column right of the graph is shown or hidden with the Statistics button. Drag the thin divider to change its width, double-click the divider for the default width. It contains:</p>
+    <p>Which boxes appear, and in which order, is set under <b>Settings → Status area</b>. By default:</p>
     <ul>
-      <li><b>Selected</b> (only while a card is selected): the raw data of that card as JSON, for example tool name, input, file path and status. The copy button puts it on the clipboard; for a file card another button opens the file in an editor tab. Click the X or empty space to close it.</li>
+      <li><b>Selected</b> (only while a card is selected): the raw data of that card as JSON, for example tool name, input, file path and status. The copy button puts it on the clipboard; for a file card another button opens the file in an editor tab. That button is greyed out for a file outside the workspace, which Orca cannot open. Click the X or empty space to close it.</li>
       <li><b>Stats</b>: six tiles. <b>Working</b> counts agents that are busy right now (only agents in a terminal). <b>Blocked</b> counts agents waiting for you. <b>Agents</b> is the number of agents with recorded calls. <b>Failed calls</b> counts tool calls that returned an error. <b>Files touched</b> counts distinct files, <b>Shared files</b> those touched by more than one agent. A number turns orange as soon as it is above zero.</li>
       <li><b>Context</b> (Claude Code and Copilot CLI): model and tokens in context of each agent, also on the agent card. Every open agent terminal has its line and its own flow in the graph from the start; until the first answer it shows only the model (Claude Code with the status line set up; otherwise the agent's name). Without an open agent an empty tray shows. Copilot reports the window size and fill level itself; for Claude Code the status line set up adds the window size and how far the context is from being compacted, orange from 80 %. The icons <b>Compact</b> (arrows) and <b>Clear</b> (eraser) type <code>/compact</code> or <code>/clear</code> into the agent's terminal after you confirm; they work only while the agent has finished. Text already in its input line is sent along. The figures change only once the agent works again (after <code>/clear</code>: with its next tool call). <b>Set up</b> (offered once, later under Settings) makes Claude Code's status line report these values; it changes <code>~/.claude/settings.json</code>, keeps a status line you had, and <b>Remove</b> puts that one back. Values appear after the next answer. A status line set in a project's own settings takes precedence there.</li>
       <li><b>Needs attention</b> (only when an agent is blocked): one row per waiting agent. Click it to jump to that terminal.</li>
       <li><b>Throughput</b>: turns, tool calls, how many different tools were used, average calls per turn and the number of subagent runs.</li>
-      <li><b>Tool spectrum</b>: a bar chart of how often each kind of tool was used (Read, Edit, Execute, Search and so on), in the same colours as the cards.</li>
+      <li><b>Tool spectrum</b>: a bar chart of how often each kind of tool was used (Read, Edit, Execute, Search, Subagent and so on), in the same colours as the cards.</li>
     </ul>
     <img class="only-side" src="help/stats.png" alt="Overview and tool spectrum">
     <img class="only-tab" src="help/tab-stats.png" alt="The status column">
   </section>
   <section id="h-settings"><h4>Settings</h4>
-    <p>The sliders icon opens the dialog. Changes apply immediately and are remembered.</p>
+    <p>The sliders icon opens the dialog. Changes apply immediately and are remembered. It has two tabs: <b>General</b> with the settings below, and <b>Status area</b>, which shows a small picture of every box of the status area. Drag a picture (or select it and use the arrow keys) to change the order, click its eye to hide or show the box, and <b>Reset</b> brings back the default order with everything shown. With <b>Selected</b> hidden, clicking a card shows no details, so there is no <b>Copy</b> or <b>Open file</b> button either.</p>
     <ul>
       <li><b>Card size</b> (60–140 %) scales all cards. Smaller shows more at once, larger is easier to read.</li>
       <li><b>Keep this many turns open</b> (1–10, default 1): this many of the newest turns of each agent stay unfolded, older ones fold automatically. You can still open a folded turn by double-click.</li>
@@ -291,6 +319,7 @@
       <li><b>Follow newest activity</b>: the view scrolls to the newest call as it arrives. Turn it off if you want to read an older part while the agent keeps working.</li>
       <li><b>Desktop notification when an agent needs me</b>: Orca shows a system notification when an agent starts waiting for you, which is handy when Orca is in the background.</li>
       <li><b>Show graph for</b>: <b>Worktree</b> (default) shows only the worktree you have open. <b>Project</b> shows all worktrees of its project in one graph.</li>
+      <li><b>Changed files open</b>: <b>Side by side</b> (default) or <b>One column</b>, for the comparison that a double-click on a changed file opens. One choice for the side panel and the tab.</li>
       <li><b>File cards</b>: <b>Shared</b> (default) shows each file once per turn, below or after all calls, with a line from every call that touched it. You see at a glance which calls share a file, but lines can run behind other cards. <b>Per call</b> gives every call its own file cards right next to it, so lines stay short and a file used by several calls appears several times. Hovering one copy marks all of them. With <b>Left → right</b>, Per call draws the whole graph as a tree: turns and subagents stack downwards and the graph scrolls in both directions.</li>
       <li class="only-side"><b>Layout direction</b>: <b>Top → bottom</b> is the default and uses several columns when the panel is wide. <b>Left → right</b> draws the flow sideways and scrolls horizontally.</li>
       <li class="only-tab"><b>Layout direction</b>: <b>Left → right</b> is the default and scrolls horizontally. <b>Top → bottom</b> uses several columns when the tab is wide.</li>
@@ -298,6 +327,8 @@
     <p>The side panel and the tab each keep their own settings.</p>
     <img class="only-side" src="help/settings.png" alt="Settings dialog">
     <img class="only-tab" src="help/tab-settings.png" alt="Tab settings dialog">
+    <img class="only-side" src="help/areas.png" alt="The Status area tab of the settings, with Throughput hidden">
+    <img class="only-tab" src="help/tab-areas.png" alt="The Status area tab of the tab settings, with Throughput hidden">
   </section>
   <section id="h-percall"><h4>File cards: Shared or Per call</h4>
     <p><b>Shared</b>, one card per file:</p>
@@ -316,6 +347,13 @@
     </ul>
   </section>
 </div></div>
+<div id="outm" hidden><div class="dlg wide" role="dialog" aria-labelledby="outt" tabindex="-1">
+  <h3><span id="outt"></span> <button class="icb" id="outx" data-tip="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></h3>
+  <div class="outhead"><span>Command</span><button class="ibtn" data-copy="outcmd" data-tip="Copy" aria-label="Copy command"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></div>
+  <pre id="outcmd"></pre>
+  <div class="outhead"><span>Output</span><button class="ibtn" data-copy="outtext" data-tip="Copy" aria-label="Copy output"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></div>
+  <pre id="outtext"></pre>
+</div></div>
 <div id="confirm" hidden><div class="dlg" role="alertdialog" aria-labelledby="cft">
   <h3 id="cft"></h3>
   <p id="cfm"></p>
@@ -333,11 +371,12 @@ const NS = 'http://www.w3.org/2000/svg'
 const el = (n, a = {}, parent) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); parent?.append(e); return e }
 const cut = (s, n) => { s = String(s ?? ''); return n < 2 ? '' : s.length > n ? s.slice(0, n - 1) + '…' : s }
 const base = (p) => p.split('/').filter(Boolean).slice(-1)[0] || p
+const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`
 const dirOf = (p) => p.split('/').filter(Boolean).slice(-3, -1).join('/')
 const esc = (s) => String(s).replace(/[&<>]/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[m]))
 
-const KIND_COLOR = { Read: '#19b6e8', Edit: '#2bc4a0', Delete: '#ee6b6b', Move: '#c58af0', Search: '#7b8cff', Execute: '#e0a21a', Fetch: '#3dd0c0', Think: '#9aa3b2', Git: '#e879b9', MCP: '#9ad23c', Skill: '#f2d24b', Script: '#d4a373', Other: '#8b93a1' }
-const SUBC = '#4f9dff', AGENT = '#34c79a', TURN = '#7468d8', F_READ = '#8b93a1', F_WRITE = '#ee6b6b', F_CHANGED = '#ee9b3a', F_CREATED = '#3ecf6e', F_SHARED = '#c58af0', NEEDS = '#f08a3c', ERRC = '#ff5b5b'
+const KIND_COLOR = { Read: '#19b6e8', Edit: '#2bc4a0', Delete: '#ee6b6b', Move: '#c58af0', Search: '#7b8cff', Execute: '#e0a21a', Fetch: '#3dd0c0', Think: '#9aa3b2', Git: '#e879b9', MCP: '#9ad23c', Skill: '#f2d24b', Subagent: '#4f9dff', Script: '#d4a373', Other: '#8b93a1' }
+const SUBC = KIND_COLOR.Subagent, AGENT = '#34c79a', TURN = '#7468d8', F_READ = '#8b93a1', F_WRITE = '#ee6b6b', F_CHANGED = '#ee9b3a', F_CREATED = '#3ecf6e', F_SHARED = '#c58af0', NEEDS = '#f08a3c', ERRC = '#ff5b5b'
 // Icon shapes and file name mapping from Material Icon Theme (https://github.com/material-extensions/vscode-material-icon-theme),
 // MIT license, see icons-LICENSE.txt. Drawn in one colour: the colour of the card.
 const FILE_ICONS = {"javascript":["0 0 16 16","M2 2v12h12V2zm6 6h1v4a1.003 1.003 0 0 1-1 1H7a1.003 1.003 0 0 1-1-1v-1h1v1h1zm3 0h2v1h-2v1h1a1.003 1.003 0 0 1 1 1v1a1.003 1.003 0 0 1-1 1h-2v-1h2v-1h-1a1.003 1.003 0 0 1-1-1V9a1.003 1.003 0 0 1 1-1"],"typescript":["0 0 16 16","M2 2v12h12V2zm4 6h3v1H8v4H7V9H6zm5 0h2v1h-2v1h1a1.003 1.003 0 0 1 1 1v1a1.003 1.003 0 0 1-1 1h-2v-1h2v-1h-1a1.003 1.003 0 0 1-1-1V9a1.003 1.003 0 0 1 1-1"],"react":["0 0 32 32",["M16 12c7.444 0 12 2.59 12 4s-4.556 4-12 4-12-2.59-12-4 4.556-4 12-4m0-2c-7.732 0-14 2.686-14 6s6.268 6 14 6 14-2.686 14-6-6.268-6-14-6","M16 14a2 2 0 1 0 2 2 2 2 0 0 0-2-2","M10.458 5.507c2.017 0 5.937 3.177 9.006 8.493 3.722 6.447 3.757 11.687 2.536 12.392a.9.9 0 0 1-.457.1c-2.017 0-5.938-3.176-9.007-8.492C8.814 11.553 8.779 6.313 10 5.608a.9.9 0 0 1 .458-.1m-.001-2A2.87 2.87 0 0 0 9 3.875C6.13 5.532 6.938 12.304 10.804 19c3.284 5.69 7.72 9.493 10.74 9.493A2.87 2.87 0 0 0 23 28.124c2.87-1.656 2.062-8.428-1.804-15.124-3.284-5.69-7.72-9.493-10.74-9.493Z","M21.543 5.507a.9.9 0 0 1 .457.1c1.221.706 1.186 5.946-2.536 12.393-3.07 5.316-6.99 8.493-9.007 8.493a.9.9 0 0 1-.457-.1C8.779 25.686 8.814 20.446 12.536 14c3.07-5.316 6.99-8.493 9.007-8.493m0-2c-3.02 0-7.455 3.804-10.74 9.493C6.939 19.696 6.13 26.468 9 28.124a2.87 2.87 0 0 0 1.457.369c3.02 0 7.455-3.804 10.74-9.493C25.061 12.304 25.87 5.532 23 3.876a2.87 2.87 0 0 0-1.457-.369"]],"react_ts":["0 0 32 32",["M16 12c7.444 0 12 2.59 12 4s-4.556 4-12 4-12-2.59-12-4 4.556-4 12-4m0-2c-7.732 0-14 2.686-14 6s6.268 6 14 6 14-2.686 14-6-6.268-6-14-6","M16 14a2 2 0 1 0 2 2 2 2 0 0 0-2-2","M10.458 5.507c2.017 0 5.937 3.177 9.006 8.493 3.722 6.447 3.757 11.687 2.536 12.392a.9.9 0 0 1-.457.1c-2.017 0-5.938-3.176-9.007-8.492C8.814 11.553 8.779 6.313 10 5.608a.9.9 0 0 1 .458-.1m-.001-2A2.87 2.87 0 0 0 9 3.875C6.13 5.532 6.938 12.304 10.804 19c3.284 5.69 7.72 9.493 10.74 9.493A2.87 2.87 0 0 0 23 28.124c2.87-1.656 2.062-8.428-1.804-15.124-3.284-5.69-7.72-9.493-10.74-9.493Z","M21.543 5.507a.9.9 0 0 1 .457.1c1.221.706 1.186 5.946-2.536 12.393-3.07 5.316-6.99 8.493-9.007 8.493a.9.9 0 0 1-.457-.1C8.779 25.686 8.814 20.446 12.536 14c3.07-5.316 6.99-8.493 9.007-8.493m0-2c-3.02 0-7.455 3.804-10.74 9.493C6.939 19.696 6.13 26.468 9 28.124a2.87 2.87 0 0 0 1.457.369c3.02 0 7.455-3.804 10.74-9.493C25.061 12.304 25.87 5.532 23 3.876a2.87 2.87 0 0 0-1.457-.369"]],"json":["0 -960 960 960","M560-160v-80h120q17 0 28.5-11.5T720-280v-80q0-38 22-69t58-44v-14q-36-13-58-44t-22-69v-80q0-17-11.5-28.5T680-720H560v-80h120q50 0 85 35t35 85v80q0 17 11.5 28.5T840-560h40v160h-40q-17 0-28.5 11.5T800-360v80q0 50-35 85t-85 35zm-280 0q-50 0-85-35t-35-85v-80q0-17-11.5-28.5T120-400H80v-160h40q17 0 28.5-11.5T160-600v-80q0-50 35-85t85-35h120v80H280q-17 0-28.5 11.5T240-680v80q0 38-22 69t-58 44v14q36 13 58 44t22 69v80q0 17 11.5 28.5T280-240h120v80z"],"markdown":["0 0 32 32","m14 10-4 3.5L6 10H4v12h4v-6l2 2 2-2v6h4V10zm12 6v-6h-4v6h-4l6 8 6-8z"],"html":["0 0 32 32","m4 4 2 22 10 2 10-2 2-22Zm19.72 7H11.28l.29 3h11.86l-.802 9.335L15.99 25l-6.635-1.646L8.93 19h3.02l.19 2 3.86.77 3.84-.77.29-4H8.84L8 8h16Z"],"css":["0 0 32 32",["M20 18h-2v-2h-2v2c0 .193 0 .703 1.254 1.033A3.345 3.345 0 0 1 20 22h2v2h2v-2c0-.388-.562-.851-1.254-1.034C20.356 20.34 20 18.84 20 18m-3.254 2.966C14.356 20.34 14 18.84 14 18h-2v-2h-2v8h2v-2h4v2h2v-2c0-.388-.562-.851-1.254-1.034","M24 4H4v20a4 4 0 0 0 4 4h16.16A3.84 3.84 0 0 0 28 24.16V8a4 4 0 0 0-4-4m2 14h-2v-2h-2v2c0 .193 0 .703 1.254 1.033A3.345 3.345 0 0 1 26 22v2a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2 2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2 2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2 2 2 0 0 1 2-2h2a2 2 0 0 1 2 2 2 2 0 0 1 2-2h2a2 2 0 0 1 2 2Z"]],"sass":["0 0 32 32","M27.837 5.673a4.33 4.33 0 0 0-2.293-2.701c-2.362-1.261-6.11-1.298-9.548-.092a26.3 26.3 0 0 0-8.76 4.966c-2.752 2.542-3.438 4.925-3.189 6.194.523 2.668 3.274 4.539 5.485 6.042.418.284.822.559 1.175.816-1.429.76-4.261 2.444-5.088 4.248a3.88 3.88 0 0 0-.118 3.332A2.37 2.37 0 0 0 6.869 29.8a5.6 5.6 0 0 0 1.49.2 6.35 6.35 0 0 0 5.19-2.856 6.74 6.74 0 0 0 .864-5.382 7.3 7.3 0 0 1 2.044-.03 3.92 3.92 0 0 1 2.816 1.311 1.82 1.82 0 0 1 .423 1.262 1.55 1.55 0 0 1-.772 1.05c-.234.14-.586.355-.504.803.036.194.198.633.894.512a2.93 2.93 0 0 0 2.145-2.651 4 4 0 0 0-1.197-2.904 5.94 5.94 0 0 0-4.396-1.626 10.6 10.6 0 0 0-2.672.304 20 20 0 0 0-2.203-1.846c-1.712-1.3-3.33-2.529-3.235-4.26.125-2.263 2.468-4.532 6.964-6.744 4.016-1.976 7.254-2.037 8.944-1.438a2 2 0 0 1 1.204.883 2.77 2.77 0 0 1-.36 2.47 9.71 9.71 0 0 1-7.425 4.304 3.86 3.86 0 0 1-3.238-.757c-.278-.302-.593-.645-1.074-.383q-.565.31-.225 1.189a3.9 3.9 0 0 0 2.407 1.92 11.7 11.7 0 0 0 7.128-.671c3.527-1.35 6.681-5.202 5.756-8.787M11.895 24.475a4 4 0 0 1-.192.468 4.5 4.5 0 0 1-.753 1.081 2.83 2.83 0 0 1-2.533 1.107c-.056-.032-.078-.146-.085-.193a3.28 3.28 0 0 1 1.076-2.284 11.3 11.3 0 0 1 2.644-1.933 3.85 3.85 0 0 1-.157 1.754"],"less":["0 0 24 24","M8 3a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2H3v2h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h2v-2H8v-5a2 2 0 0 0-2-2 2 2 0 0 0 2-2V5h2V3m6 0a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1v2h-1a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-2v-2h2v-5a2 2 0 0 1 2-2 2 2 0 0 1-2-2V5h-2V3z"],"vue":["0 0 24 24",["M1.791 3.851 12 21.471 22.209 3.936V3.85H18.24l-6.18 10.616L5.906 3.851z","m5.907 3.851 6.152 10.617L18.24 3.851h-3.723L12.084 8.03 9.66 3.85z"]],"svelte":["0 0 300 300","M175.94 24.328c-13.037.252-26.009 3.872-37.471 11.174L79.912 72.818a67.13 67.13 0 0 0-30.355 44.906 70.8 70.8 0 0 0 6.959 45.445 67.2 67.2 0 0 0-10.035 25.102 71.54 71.54 0 0 0 12.236 54.156c23.351 33.41 69.468 43.311 102.81 22.07l58.559-37.158a67.36 67.36 0 0 0 30.355-44.906 70.77 70.77 0 0 0-6.982-45.422 67.65 67.65 0 0 0 10.059-25.102 71.63 71.63 0 0 0-12.236-54.156v-.18c-15.324-21.925-40.453-33.727-65.342-33.246zm5.137 28.68a46.5 46.5 0 0 1 36.09 19.969 42.98 42.98 0 0 1 7.365 32.557 45 45 0 0 1-1.393 5.455l-1.123 3.37-2.986-2.247a75.9 75.9 0 0 0-22.902-11.45l-2.244-.651.201-2.246a13.16 13.16 0 0 0-2.379-8.711 13.99 13.99 0 0 0-14.953-5.412 12.8 12.8 0 0 0-3.594 1.572l-58.578 37.25a12.24 12.24 0 0 0-5.502 8.15 13.1 13.1 0 0 0 2.246 9.834 14.03 14.03 0 0 0 14.93 5.569 13.5 13.5 0 0 0 3.594-1.573l22.453-14.234a41.8 41.8 0 0 1 11.898-5.232 46.48 46.48 0 0 1 49.914 18.502 43.02 43.02 0 0 1 7.363 32.557 40.42 40.42 0 0 1-18.254 27.078l-58.58 37.316a43 43 0 0 1-11.898 5.23A46.545 46.545 0 0 1 82.81 227.14a42.98 42.98 0 0 1-7.341-32.557 38 38 0 0 1 1.39-5.41l1.102-3.37 3.008 2.246a75.9 75.9 0 0 0 22.836 11.361l2.244.65-.201 2.247a13.25 13.25 0 0 0 2.447 8.644 14.03 14.03 0 0 0 15.043 5.569 13.1 13.1 0 0 0 3.592-1.573l58.467-37.316a12.17 12.17 0 0 0 5.502-8.173 12.96 12.96 0 0 0-2.246-9.811 14.03 14.03 0 0 0-15.043-5.568 12.8 12.8 0 0 0-3.592 1.57l-22.453 14.258a42.9 42.9 0 0 1-11.877 5.209 46.52 46.52 0 0 1-49.846-18.5 43.02 43.02 0 0 1-7.297-32.557A40.42 40.42 0 0 1 96.798 96.98l58.646-37.316a42.8 42.8 0 0 1 11.811-5.21 46.5 46.5 0 0 1 13.822-1.444z"],"python":["0 0 24 24",["M9.86 2A2.86 2.86 0 0 0 7 4.86v1.68h4.29c.39 0 .71.57.71.96H4.86A2.86 2.86 0 0 0 2 10.36v3.781a2.86 2.86 0 0 0 2.86 2.86h1.18v-2.68a2.85 2.85 0 0 1 2.85-2.86h5.25c1.58 0 2.86-1.271 2.86-2.851V4.86A2.86 2.86 0 0 0 14.14 2zm-.72 1.61c.4 0 .72.12.72.71s-.32.891-.72.891c-.39 0-.71-.3-.71-.89s.32-.711.71-.711","M17.959 7v2.68a2.85 2.85 0 0 1-2.85 2.859H9.86A2.85 2.85 0 0 0 7 15.389v3.75a2.86 2.86 0 0 0 2.86 2.86h4.28A2.86 2.86 0 0 0 17 19.14v-1.68h-4.291c-.39 0-.709-.57-.709-.96h7.14A2.86 2.86 0 0 0 22 13.64V9.86A2.86 2.86 0 0 0 19.14 7zM8.32 11.513l-.004.004.038-.004zm6.54 7.276c.39 0 .71.3.71.89a.71.71 0 0 1-.71.71c-.4 0-.72-.12-.72-.71s.32-.89.72-.89"]],"csharp":["0 0 32 32","M30 14v-2h-2V8h-2v4h-2V8h-2v4h-2v2h2v2h-2v2h2v4h2v-4h2v4h2v-4h2v-2h-2v-2Zm-4 2h-2v-2h2Zm-12.437 6A5.57 5.57 0 0 1 8 16.437v-2.873A5.57 5.57 0 0 1 13.563 8H18V2h-4.437A11.563 11.563 0 0 0 2 13.563v2.873A11.564 11.564 0 0 0 13.563 28H18v-6Z"],"visualstudio":["0 0 32 32","m22 11.8-5.7 4.584L22 20.8zM7.24 23.68 4 21.64v-10.8l3.6-1.2 5.16 3.996L23.2 4 28 7v18.6L22 28l-9.192-8.808zm.36-5.28 2.232-2.064L7.6 14.2Z"],"java":["0 0 32 32","M4 26h24v2H4zM28 4H7a1 1 0 0 0-1 1v13a4 4 0 0 0 4 4h10a4 4 0 0 0 4-4v-4h4a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2m0 8h-4V6h4Z"],"kotlin":["0 0 24 24","M2.975 2.976v18.048h18.05v-.03l-4.478-4.511-4.48-4.515 4.48-4.515 4.443-4.477z"],"go":["0 0 32 32",["M2 12h4v2H2zm-2 4h6v2H0zm4 4h2v2H4zm16.954-5H14v3h3.239a4.42 4.42 0 0 1-3.531 2 2.65 2.65 0 0 1-2.053-.858 2.86 2.86 0 0 1-.628-2.28A4.515 4.515 0 0 1 15.292 13a2.73 2.73 0 0 1 1.749.584l2.962-1.185A5.6 5.6 0 0 0 15.292 10a7.526 7.526 0 0 0-7.243 6.5 5.614 5.614 0 0 0 5.659 6.5 7.526 7.526 0 0 0 7.243-6.5 6.4 6.4 0 0 0 .003-1.5","M26.292 10a7.526 7.526 0 0 0-7.243 6.5 5.614 5.614 0 0 0 5.659 6.5 7.526 7.526 0 0 0 7.243-6.5 5.614 5.614 0 0 0-5.659-6.5m2.681 6.137A4.515 4.515 0 0 1 24.708 20a2.65 2.65 0 0 1-2.053-.858 2.86 2.86 0 0 1-.628-2.28A4.515 4.515 0 0 1 26.292 13a2.65 2.65 0 0 1 2.053.858 2.86 2.86 0 0 1 .628 2.28Z"]],"rust":["0 0 32 32","m30 12-4-2V6h-4l-2-4-4 2-4-2-2 4H6v4l-4 2 2 4-2 4 4 2v4h4l2 4 4-2 4 2 2-4h4v-4l4-2-2-4ZM6 16a9.9 9.9 0 0 1 .842-4H10v8H6.842A9.9 9.9 0 0 1 6 16m10 10a9.98 9.98 0 0 1-7.978-4H16v-2h-2v-2h4c.819.819.297 2.308 1.179 3.37a1.89 1.89 0 0 0 1.46.63h3.34A9.98 9.98 0 0 1 16 26m-2-12v-2h4a1 1 0 0 1 0 2Zm11.158 6H24a2.006 2.006 0 0 1-2-2 2 2 0 0 0-2-2 3 3 0 0 0 3-3q0-.08-.004-.161A3.115 3.115 0 0 0 19.83 10H8.022a9.986 9.986 0 0 1 17.136 10"],"c":["0 0 32 32","M19.563 22A5.57 5.57 0 0 1 14 16.437v-2.873A5.57 5.57 0 0 1 19.563 8H24V2h-4.437A11.563 11.563 0 0 0 8 13.563v2.873A11.564 11.564 0 0 0 19.563 28H24v-6Z"],"cpp":["0 0 32 32",["M28 14v-4h-2v4h-6v-4h-2v4h-4v2h4v4h2v-4h6v4h2v-4h4v-2z","M13.563 22A5.57 5.57 0 0 1 8 16.437v-2.873A5.57 5.57 0 0 1 13.563 8H18V2h-4.437A11.563 11.563 0 0 0 2 13.563v2.873A11.564 11.564 0 0 0 13.563 28H18v-6Z"]],"h":["0 0 32 32","M18.5 11a5.49 5.49 0 0 0-4.5 2.344V4H8v24h6V17a2 2 0 0 1 4 0v11h6V16.5a5.5 5.5 0 0 0-5.5-5.5"],"ruby":["0 0 24 24","M18.041 3.177c2.24.382 2.879 1.919 2.843 3.527V6.67l-1.013 13.266-13.132.897h.008c-1.093-.044-3.518-.151-3.634-3.545l1.217-2.222 2.462 5.74 2.097-6.77-.045.009.018-.018 6.85 2.186L13.945 9.3l6.53-.409-5.144-4.212 2.71-1.51v.009M3.113 17.252v.017zM6.916 6.874c2.63-2.622 6.033-4.168 7.34-2.844 1.297 1.306-.072 4.523-2.702 7.135-2.666 2.613-6.015 4.248-7.322 2.933-1.306-1.324.036-4.612 2.675-7.224z"],"php":["0 0 24 24","M12 18.08c-6.63 0-12-2.72-12-6.08s5.37-6.08 12-6.08S24 8.64 24 12s-5.37 6.08-12 6.08m-5.19-7.95c.54 0 .91.1 1.09.31.18.2.22.56.13 1.03-.1.53-.29.87-.58 1.09q-.42.33-1.29.33h-.87l.53-2.76zm-3.5 5.55h1.44l.34-1.75h1.23c.54 0 .98-.06 1.33-.17.35-.12.67-.31.96-.58.24-.22.43-.46.58-.73.15-.26.26-.56.31-.88.16-.78.05-1.39-.33-1.82-.39-.44-.99-.65-1.82-.65H4.59zm7.25-8.33-1.28 6.58h1.42l.74-3.77h1.14c.36 0 .6.06.71.18s.13.34.07.66l-.57 2.93h1.45l.59-3.07c.13-.62.03-1.07-.27-1.36-.3-.27-.85-.4-1.65-.4h-1.27L12 7.35zM18 10.13c.55 0 .91.1 1.09.31.18.2.22.56.13 1.03-.1.53-.29.87-.57 1.09-.29.22-.72.33-1.3.33h-.85l.5-2.76zm-3.5 5.55h1.44l.34-1.75h1.22c.55 0 1-.06 1.35-.17.35-.12.65-.31.95-.58.24-.22.44-.46.58-.73.15-.26.26-.56.32-.88.15-.78.04-1.39-.34-1.82-.36-.44-.99-.65-1.82-.65h-2.75z"],"swift":["0 0 24 24","M17.087 19.721c-2.36 1.36-5.59 1.5-8.86.1a13.8 13.8 0 0 1-6.23-5.32c.67.55 1.46 1 2.3 1.4 3.37 1.57 6.73 1.46 9.1 0-3.37-2.59-6.24-5.96-8.37-8.71-.45-.45-.78-1.01-1.12-1.51 8.28 6.05 7.92 7.59 2.41-1.01 4.89 4.94 9.43 7.74 9.43 7.74.16.09.25.16.36.22.1-.25.19-.51.26-.78.79-2.85-.11-6.12-2.08-8.81 4.55 2.75 7.25 7.91 6.12 12.24-.03.11-.06.22-.05.39 2.24 2.83 1.64 5.78 1.35 5.22-1.21-2.39-3.48-1.65-4.62-1.17"],"lua":["0 0 32 32","M30 6a3.86 3.86 0 0 1-1.167 2.833 4.024 4.024 0 0 1-5.666 0A3.86 3.86 0 0 1 22 6a3.86 3.86 0 0 1 1.167-2.833 4.024 4.024 0 0 1 5.666 0A3.86 3.86 0 0 1 30 6m-9.208 5.208A10.6 10.6 0 0 0 13 8a10.6 10.6 0 0 0-7.792 3.208A10.6 10.6 0 0 0 2 19a10.6 10.6 0 0 0 3.208 7.792A10.6 10.6 0 0 0 13 30a10.6 10.6 0 0 0 7.792-3.208A10.6 10.6 0 0 0 24 19a10.6 10.6 0 0 0-3.208-7.792m-1.959 7.625a4.024 4.024 0 0 1-5.666 0 4.024 4.024 0 0 1 0-5.666 4.024 4.024 0 0 1 5.666 0 4.024 4.024 0 0 1 0 5.666"],"console":["0 0 16 16","M2 2a1 1 0 0 0-1 1v10c0 .554.446 1 1 1h12c.554 0 1-.446 1-1V3a1 1 0 0 0-1-1zm0 3h12v8H2zm1 2 2 2-2 2 1 1 3-3-3-3zm5 3.5V12h5v-1.5z"],"powershell":["0 0 32 32","M29.07 6H7.677A1.535 1.535 0 0 0 6.24 7.113l-4.2 17.774A.852.852 0 0 0 2.93 26h21.393a1.535 1.535 0 0 0 1.436-1.113L29.96 7.112A.852.852 0 0 0 29.07 6M8.626 23.797a1.4 1.4 0 0 1-1.814-.31l-.007-.009a1.075 1.075 0 0 1 .315-1.599l9.6-6.061-6.102-5.852-.01-.01a1.068 1.068 0 0 1 .084-1.625l.037-.03a1.38 1.38 0 0 1 1.8.07l7.233 6.957a1.1 1.1 0 0 1 .236.739 1.08 1.08 0 0 1-.412.79c-.074.04-.146.119-10.951 6.935ZM24 22.94A1.135 1.135 0 0 1 22.803 24h-5.634a1.061 1.061 0 1 1 .001-2.112h5.633A1.134 1.134 0 0 1 24 22.938Z"],"yaml":["0 0 24 24","M13 9h5.5L13 3.5zM6 2h8l6 6v12c0 1.1-.9 2-2 2H6c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2m12 16v-2H9v2zm-4-4v-2H6v2z"],"toml":["0 0 16 16",["M4 6V4h8v2H9v7H7V6z","M4 1v1H2v12h2v1H1V1zm8 0v1h2v12h-2v1h3V1z"]],"xml":["0 0 24 24","M13 9h5.5L13 3.5zM6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4c0-1.11.89-2 2-2m.12 13.5 3.74 3.74 1.42-1.41-2.33-2.33 2.33-2.33-1.42-1.41zm11.16 0-3.74-3.74-1.42 1.41 2.33 2.33-2.33 2.33 1.42 1.41z"],"database":["0 0 32 32","M16 24c-5.525 0-10-.9-10-2v4c0 1.1 4.475 2 10 2s10-.9 10-2v-4c0 1.1-4.475 2-10 2m0-8c-5.525 0-10-.9-10-2v4c0 1.1 4.475 2 10 2s10-.9 10-2v-4c0 1.1-4.475 2-10 2m0-12C10.477 4 6 4.895 6 6v4c0 1.1 4.475 2 10 2s10-.9 10-2V6c0-1.105-4.477-2-10-2"],"terraform":["0 0 32 32","m2 10 8 4V6L2 2zm10 5 8 4v-8l-8-4zm0 11 8 4v-8l-8-4zm10-14v8l8-4V8z"],"docker":["0 0 24 24","M21.81 10.25c-.06-.04-.56-.43-1.64-.43-.28 0-.56.03-.84.08-.21-1.4-1.38-2.11-1.43-2.14l-.29-.17-.18.27c-.24.36-.43.77-.51 1.19-.2.8-.08 1.56.33 2.21-.49.28-1.29.35-1.46.35H2.62c-.34 0-.62.28-.62.63 0 1.15.18 2.3.58 3.38.45 1.19 1.13 2.07 2 2.61.98.6 2.59.94 4.42.94.79 0 1.61-.07 2.42-.22 1.12-.2 2.2-.59 3.19-1.16A8.3 8.3 0 0 0 16.78 16c1.05-1.17 1.67-2.5 2.12-3.65h.19c1.14 0 1.85-.46 2.24-.85.26-.24.45-.53.59-.87l.08-.24zm-17.96.99h1.76c.08 0 .16-.07.16-.16V9.5c0-.08-.07-.16-.16-.16H3.85c-.09 0-.16.07-.16.16v1.58c.01.09.07.16.16.16m2.43 0h1.76c.08 0 .16-.07.16-.16V9.5c0-.08-.07-.16-.16-.16H6.28c-.09 0-.16.07-.16.16v1.58c.01.09.07.16.16.16m2.47 0h1.75c.1 0 .17-.07.17-.16V9.5c0-.08-.06-.16-.17-.16H8.75c-.08 0-.15.07-.15.16v1.58c0 .09.06.16.15.16m2.44 0h1.77c.08 0 .15-.07.15-.16V9.5c0-.08-.06-.16-.15-.16h-1.77c-.08 0-.15.07-.15.16v1.58c0 .09.07.16.15.16M6.28 9h1.76c.08 0 .16-.09.16-.18V7.25c0-.09-.07-.16-.16-.16H6.28c-.09 0-.16.06-.16.16v1.57c.01.09.07.18.16.18m2.47 0h1.75c.1 0 .17-.09.17-.18V7.25c0-.09-.06-.16-.17-.16H8.75c-.08 0-.15.06-.15.16v1.57c0 .09.06.18.15.18m2.44 0h1.77c.08 0 .15-.09.15-.18V7.25c0-.09-.07-.16-.15-.16h-1.77c-.08 0-.15.06-.15.16v1.57c0 .09.07.18.15.18m0-2.28h1.77c.08 0 .15-.07.15-.16V5c0-.1-.07-.17-.15-.17h-1.77c-.08 0-.15.06-.15.17v1.56c0 .08.07.16.15.16m2.46 4.52h1.76c.09 0 .16-.07.16-.16V9.5c0-.08-.07-.16-.16-.16h-1.76c-.08 0-.15.07-.15.16v1.58c0 .09.07.16.15.16"],"git":["0 0 32 32","M13.172 2.828 11.78 4.22l1.91 1.91 2 2A2.986 2.986 0 0 1 20 10.81a3.25 3.25 0 0 1-.31 1.31l2.06 2a2.68 2.68 0 0 1 3.37.57 2.86 2.86 0 0 1 .88 2.117 3.02 3.02 0 0 1-.856 2.109A2.9 2.9 0 0 1 23 19.81a2.93 2.93 0 0 1-2.13-.87 2.694 2.694 0 0 1-.56-3.38l-2-2.06a3 3 0 0 1-.31.12V20a3 3 0 0 1 1.44 1.09 2.92 2.92 0 0 1 .56 1.72 2.88 2.88 0 0 1-.878 2.128 2.98 2.98 0 0 1-2.048.871 2.981 2.981 0 0 1-2.514-4.719A3 3 0 0 1 16 20v-6.38a2.96 2.96 0 0 1-1.44-1.09 2.9 2.9 0 0 1-.56-1.72 2.9 2.9 0 0 1 .31-1.31l-3.9-3.9-7.579 7.572a4 4 0 0 0-.001 5.658l10.342 10.342a4 4 0 0 0 5.656 0l10.344-10.344a4 4 0 0 0 0-5.656L18.828 2.828a4 4 0 0 0-5.656 0"],"nodejs":["0 0 32 32",["M16 20.003v2h4a2 2 0 0 0 2-2v-2a2 2 0 0 0-2-2h-2v-2h4v-2h-4a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h2v2Z","m16 3.003-12 7v14l4 2h6v-13.5a.5.5 0 0 0-.5-.5h-1a.5.5 0 0 0-.5.5v11.5H8l-2-1.034V11.15l10-5.833 10 5.833v11.703l-10 5.833-1.745-1.022L13 29.253l3 1.75 12-7v-14Z"]],"tsconfig":["0 0 32 32",["M15 2H6a2.006 2.006 0 0 0-2 2v22a2.006 2.006 0 0 0 2 2h6v-4H6v-2h6v-2H6v-2h6v-2H6v-2h6v-2h2V4l8 8h2v-1Z","M12 12v18h18V12Zm8 6h-2v8h-2v-8h-2v-2h6Zm8 0h-4v2h2a2.006 2.006 0 0 1 2 2v2a2.006 2.006 0 0 1-2 2h-4v-2h4v-2h-2a2.006 2.006 0 0 1-2-2v-2a2.006 2.006 0 0 1 2-2h4Z"]],"readme":["0 0 16 16","M8 1C4.136 1 1 4.136 1 8s3.136 7 7 7 7-3.136 7-7-3.136-7-7-7m1 11H7V7.5h2zm0-6H7V4h2z"],"certificate":["0 0 16 16","M2 2a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h6v3l2-1.25L12 14v-3h2a1 1 0 0 0 1-1V3a1 1 0 0 0-1-1Zm0 1h4v1H2Zm6 0 2 1.25L12 3v2.5l2 1-2 1V10l-2-1.25L8 10V7.5l-2-1 2-1zM2 5h3v1H2Zm0 2h3v1H2Zm0 2h4v1H2Z"],"tune":["0 0 32 32",["M12 10h10v2H12z","M16 4h2v8h-2zm4 18h10v2H20zm4 2h2v4h-2zm0-20h2v14h-2zM2 18h10v2H2z","M6 18h2v10H6zM6 4h2v10H6zm10 12h2v12h-2z"]],"settings":["0 0 24 24","M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65c.19-.15.24-.42.12-.64l-2-3.46a.5.5 0 0 0-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65A.49.49 0 0 0 14 2h-4c-.25 0-.46.18-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1a.6.6 0 0 0-.18-.03c-.17 0-.34.09-.43.25l-2 3.46c-.13.22-.07.49.12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65c-.19.15-.24.42-.12.64l2 3.46a.5.5 0 0 0 .61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1q.09.03.18.03c.17 0 .34-.09.43-.25l2-3.46c.12-.22.07-.49-.12-.64zm-1.98-1.71c.04.31.05.52.05.73s-.02.43-.05.73l-.14 1.13.89.7 1.08.84-.7 1.21-1.27-.51-1.04-.42-.9.68c-.43.32-.84.56-1.25.73l-1.06.43-.16 1.13-.2 1.35h-1.4l-.19-1.35-.16-1.13-1.06-.43c-.43-.18-.83-.41-1.23-.71l-.91-.7-1.06.43-1.27.51-.7-1.21 1.08-.84.89-.7-.14-1.13c-.03-.31-.05-.54-.05-.74s.02-.43.05-.73l.14-1.13-.89-.7-1.08-.84.7-1.21 1.27.51 1.04.42.9-.68c.43-.32.84-.56 1.25-.73l1.06-.43.16-1.13.2-1.35h1.39l.19 1.35.16 1.13 1.06.43c.43.18.83.41 1.23.71l.91.7 1.06-.43 1.27-.51.7 1.21-1.07.85-.89.7zM12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4m0 6c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2"],"lock":["0 0 32 32","M25 12h-3V8a6 6 0 0 0-12 0v4H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1V13a1 1 0 0 0-1-1M14 8a2 2 0 0 1 4 0v4h-4Zm2 17a4 4 0 1 1 4-4 4 4 0 0 1-4 4"],"document":["0 0 24 24","M8 16h8v2H8zm0-4h8v2H8zm6-10H6c-1.1 0-2 .9-2 2v16c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8zm4 18H6V4h7v5h5z"],"table":["0 0 24 24","M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5zm4 7.5h-4v2h1l-2 1.67L10 13h1v-2H7v2h1l3 2.5L8 18H7v2h4v-2h-1l2-1.67L14 18h-1v2h4v-2h-1l-3-2.5 3-2.5h1z"],"pdf":["0 0 24 24","M13 9h5.5L13 3.5zM6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m4.93 10.44c.41.9.93 1.64 1.53 2.15l.41.32c-.87.16-2.07.44-3.34.93l-.11.04.5-1.04c.45-.87.78-1.66 1.01-2.4m6.48 3.81c.18-.18.27-.41.28-.66.03-.2-.02-.39-.12-.55-.29-.47-1.04-.69-2.28-.69l-1.29.07-.87-.58c-.63-.52-1.2-1.43-1.6-2.56l.04-.14c.33-1.33.64-2.94-.02-3.6a.85.85 0 0 0-.61-.24h-.24c-.37 0-.7.39-.79.77-.37 1.33-.15 2.06.22 3.27v.01c-.25.88-.57 1.9-1.08 2.93l-.96 1.8-.89.49c-1.2.75-1.77 1.59-1.88 2.12-.04.19-.02.36.05.54l.03.05.48.31.44.11c.81 0 1.73-.95 2.97-3.07l.18-.07c1.03-.33 2.31-.56 4.03-.75 1.03.51 2.24.74 3 .74.44 0 .74-.11.91-.3m-.41-.71.09.11c-.01.1-.04.11-.09.13h-.04l-.19.02c-.46 0-1.17-.19-1.9-.51.09-.1.13-.1.23-.1 1.4 0 1.8.25 1.9.35M7.83 17c-.65 1.19-1.24 1.85-1.69 2 .05-.38.5-1.04 1.21-1.69zm3.02-6.91c-.23-.9-.24-1.63-.07-2.05l.07-.12.15.05c.17.24.19.56.09 1.1l-.03.16-.16.82z"],"word":["0 0 24 24","M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5zM7 13l1.5 7h2l1.5-3 1.5 3h2l1.5-7h1v-2h-4v2h1l-.9 4.2L13 15h-2l-1.1 2.2L9 13h1v-2H6v2z"],"image":["0 0 16 16","M8.5 6h4l-4-4zM3.875 1H9.5l4 4v8.6c0 .773-.616 1.4-1.375 1.4h-8.25c-.76 0-1.375-.627-1.375-1.4V2.4c0-.777.612-1.4 1.375-1.4M4 13.6h8V8l-2.625 2.8L8 9.4zm1.25-7.7c-.76 0-1.375.627-1.375 1.4s.616 1.4 1.375 1.4c.76 0 1.375-.627 1.375-1.4S6.009 5.9 5.25 5.9"],"svg":["0 0 32 32","M29.168 14.03a2.7 2.7 0 0 0-1.968-.83 2.51 2.51 0 0 0-1.929.8h-4.443l3.078-3.078a2.835 2.835 0 0 0 2.857-2.842 2.6 2.6 0 0 0-.831-1.969 2.82 2.82 0 0 0-2.014-.788 2.67 2.67 0 0 0-1.968.788 2.36 2.36 0 0 0-.812 1.922L18 11.17V6.726a2.51 2.51 0 0 0 .8-1.929 2.7 2.7 0 0 0-.832-1.968 2.745 2.745 0 0 0-3.936 0 2.7 2.7 0 0 0-.832 1.968 2.51 2.51 0 0 0 .8 1.93v4.443l-3.138-3.138a2.36 2.36 0 0 0-.812-1.922 2.66 2.66 0 0 0-1.968-.788 2.83 2.83 0 0 0-2.014.788 2.6 2.6 0 0 0-.831 1.969 2.74 2.74 0 0 0 .831 2.013 2.8 2.8 0 0 0 2.026.829l3.078 3.078H6.729a2.51 2.51 0 0 0-1.929-.8 2.7 2.7 0 0 0-1.968.831 2.745 2.745 0 0 0 0 3.937 2.7 2.7 0 0 0 1.968.832 2.51 2.51 0 0 0 1.929-.8h4.443l-3.078 3.077a2.835 2.835 0 0 0-2.857 2.842 2.6 2.6 0 0 0 .831 1.969 2.82 2.82 0 0 0 2.014.788 2.67 2.67 0 0 0 1.968-.788 2.36 2.36 0 0 0 .812-1.922L14 20.827v4.444a2.51 2.51 0 0 0-.8 1.929 2.784 2.784 0 0 0 4.768 1.968A2.7 2.7 0 0 0 18.8 27.2a2.51 2.51 0 0 0-.8-1.929v-4.444l3.138 3.138a2.36 2.36 0 0 0 .812 1.922 2.66 2.66 0 0 0 1.968.788 2.83 2.83 0 0 0 2.014-.788 2.6 2.6 0 0 0 .831-1.969 2.74 2.74 0 0 0-.831-2.013 2.8 2.8 0 0 0-2.026-.829L20.828 18h4.443a2.51 2.51 0 0 0 1.93.8 2.784 2.784 0 0 0 1.967-4.769Z"],"audio":["0 0 32 32","M16 2a14 14 0 1 0 14 14A14 14 0 0 0 16 2m6 10h-4v8a4 4 0 1 1-4-4 3.96 3.96 0 0 1 2 .555V8h6Z"],"video":["0 0 32 32","m24 6 2 6h-4l-2-6h-3l2 6h-4l-2-6h-3l2 6H8L6 6H5a3 3 0 0 0-3 3v14a3 3 0 0 0 3 3h22a3 3 0 0 0 3-3V6Z"],"zip":["0 0 24 24","M14 17h-2v-2h-2v-2h2v2h2m0-6h-2v2h2v2h-2v-2h-2V9h2V7h-2V5h2v2h2m5-4H5c-1.11 0-2 .89-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2"],"exe":["0 0 32 32","M28 4H4a2 2 0 0 0-2 2v20a2 2 0 0 0 2 2h24a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2m0 22H4V10h24Z"],"font":["0 0 32 32",["M24 28h4L18 4h-4L4 28h4l8-19.422","M8 20h16v4H8z"]],"log":["0 0 24 24","M19 5v9h-5v5H5V5zm0-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h10l6-6V5c0-1.1-.9-2-2-2m-7 11H7v-2h5zm5-4H7V8h10z"]}
@@ -366,6 +405,7 @@ const ICON = {
   Skill: 'M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z M20 3v4 M22 5h-4 M4 17v2 M5 18H3',
   Script: 'M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M8 13l2 2-2 2 M12 17h4',
   Other: 'M12 2 2 7l10 5 10-5-10-5Z M2 17l10 5 10-5 M2 12l10 5 10-5',
+  Subagent: 'M12 8V4H8 M4 8h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z M2 14h2 M20 14h2 M15 13v2 M9 13v2',
   agent: 'M12 8V4H8 M4 8h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z M2 14h2 M20 14h2 M15 13v2 M9 13v2',
   turn: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z',
   file: 'M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4',
@@ -386,7 +426,7 @@ function callTitle(c) {
 function callSub(c) {
   const files = c.files.length ? c.files.map(base).join(', ') : ''
   if (c.k === 'mcp') return [mcpParts(c.tool).name, files || c.arg].filter(Boolean).join(' · ')
-  if (c.k === 'git') { const m = (c.cmd || '').split(/&&|\|\||;|\|/)[0].replace(/^\s*git\s+/, '').trim(); const k = c.git ? m.indexOf(c.git) : -1; return (k >= 0 ? m.slice(k + c.git.length).trim() : m) || files }
+  if (c.k === 'git') return c.sum || files
   if (c.k === 'script') return c.cmd || files
   return files || c.cmd || c.arg || ''
 }
@@ -399,12 +439,24 @@ function kindOf(c) {
   if (/^(edit|write|multiedit|notebookedit|apply_patch|applypatch|str_replace_editor|create)$/.test(t)) return 'Edit'
   if (/^(glob|grep|ls|search|toolsearch)$/.test(t)) return 'Search'
   if (/^(webfetch|websearch|fetch)$/.test(t)) return 'Fetch'
-  if (/^(task|agent|todowrite|think|exitplanmode)$/.test(t)) return 'Think'
+  if (/^(task|agent)$/.test(t)) return 'Subagent'
+  if (/^(todowrite|think|exitplanmode)$/.test(t)) return 'Think'
   if (/^(bash|shell|exec|run|powershell|read_powershell|stop_powershell|list_powershell)$/.test(t)) { if (/^(rm|del|git rm)\b/.test(cmd)) return 'Delete'; if (/^(mv|move|git mv)\b/.test(cmd)) return 'Move'; return 'Execute' }
   return 'Other'
 }
 
-const opts = { group: true, size: 100, dir: 'TB', scope: 'worktree', turnsOpen: 1, groupsFolded: true, follow: true, compact: false, notify: false, files: 'shared', zoom: 1 }
+const opts = { group: true, size: 100, dir: 'TB', scope: 'worktree', turnsOpen: 1, groupsFolded: true, follow: true, compact: false, notify: false, files: 'shared', zoom: 1, areas: null, diff: 'split' }
+// The boxes of the status area, in their default order. Order and visibility can be changed in the settings.
+const AREAS = { selected: 'Selected', stats: 'Stats', context: 'Context', needs: 'Needs attention', throughput: 'Throughput', spectrum: 'Tool spectrum' }
+// The stored list, without areas that no longer exist; new ones are added at the end, visible.
+const areaList = (saved) => {
+  const list = []
+  for (const a of Array.isArray(saved) ? saved : []) if (Object.hasOwn(AREAS, a?.id) && !list.some((x) => x.id === a.id)) list.push({ id: a.id, on: a.on !== false })
+  for (const id of Object.keys(AREAS)) if (!list.some((x) => x.id === id)) list.push({ id, on: true })
+  return list
+}
+opts.areas = areaList()
+let areaPreview = {}
 const view = { selected: null, sel: null, folds: new Map(), note: '' }
 let last = null, lastKey = '', lastModel = null
 const GUT = 34, GUT_R = 34, W0 = 184, GAP = 14, LGAP = 44, PAD = 12
@@ -527,7 +579,7 @@ function build(data) {
     if (st === 'working') { agent.chip = busy; agent.info.state = busy } else if (st === 'done' && endOf(latest)) { agent.chip = endOf(latest); agent.done = false }
     const context = contextFor(data, s)
     const used = context?.tokens ? short(context.tokens) + (typeof context.pct === 'number' ? ' · ' + Math.round(context.pct) + ' %' : '') : ''
-    agent.sub = `${used ? used + ' · ' : s.term ? s.term.replace('term_', '').slice(0, 6) + ' · ' : ''}${s.calls.length} calls · ${turnNos.length} turns`
+    agent.sub = `${used ? used + ' · ' : s.term ? s.term.replace('term_', '').slice(0, 6) + ' · ' : ''}${count(s.calls.length, 'call')} · ${count(turnNos.length, 'turn')}`
     if (!s.calls.length) agent.sub = context?.model ?? '' // nothing done yet: only the model
     if (context) Object.assign(agent.info, { model: context.model, contextTokens: context.tokens, ...(context.size ? { contextWindow: context.size } : {}) })
     centred(agent, y); y += ms + LGAP
@@ -546,7 +598,7 @@ function build(data) {
       const prompt = [...new Set(calls.map((c) => data.prompts?.[c.p]).filter(Boolean))].join('\n\n')
       const turn = mk({ id: tid, kind: 'turn', title: `Turn ${turnNos.indexOf(tn) + 1}`, color: TURN, icon: 'turn', term: s.term, needs: turnNeeds, foldable: true,
         done: !(tn === latest && (st === 'working' || isNeeds)) && !endOf(tn), chip: tn === latest && st === 'working' ? busy : endOf(tn) || '', err: calls.some((c) => c.err),
-        sub: `${calls.length} calls · ${turnFiles.size} files`, prompt, info: { turn: turnNos.indexOf(tn) + 1, ...(prompt ? { prompt } : {}), calls: calls.length, files: [...turnFiles] } })
+        sub: `${count(calls.length, 'call')} · ${count(turnFiles.size, 'file')}`, prompt, info: { turn: turnNos.indexOf(tn) + 1, ...(prompt ? { prompt } : {}), calls: calls.length, files: [...turnFiles] } })
       edges.push({ a: agent, b: turn, tree: true })
       centred(turn, y); y += ms + LGAP
       const { fileSrc, addFiles } = fileSet()
@@ -565,7 +617,7 @@ function build(data) {
             if (r.calls.length >= 2) {
               const gid = `g:${par.id}:${r.calls[0].callId || r.calls[0].t}`, gf = new Set(r.calls.flatMap(touched))
               const g = mk({ id: gid, kind: 'group', title: `${r.kind} ×${r.calls.length}`, color: KIND_COLOR[r.kind], icon: r.kind, done: r.calls.every((c) => !c.run && !c.unfinished), chip: r.calls.some((c) => c.run) ? 'running' : '', foldable: true, err: r.calls.some((c) => c.err),
-                sub: `${r.calls.length} calls · ${gf.size} files`, info: { kind: r.kind, calls: r.calls.map((c) => ({ tool: c.tool, files: c.files, cmd: c.cmd })) } })
+                sub: `${count(r.calls.length, 'call')} · ${count(gf.size, 'file')}`, info: { kind: r.kind, calls: r.calls.map((c) => ({ tool: c.tool, files: c.files, cmd: c.cmd })) } })
               edges.push({ a: par, b: g, tree: true }); seq.push(g)
               if (folded(gid, opts.groupsFolded)) { g.folded = true; g.sub = '▸ ' + g.sub; addFiles(g, r.calls) }
               else for (const c of r.calls) { const n = mkCall(c); edges.push({ a: g, b: n, tree: true }); seq.push(n); addFiles(n, [c]) }
@@ -582,7 +634,7 @@ function build(data) {
           const si = subIds.get(c.callId), sc = calls.filter((x) => x.sub === si.agentId), sid = 'sa:' + si.agentId
           const sf = new Set(sc.flatMap(touched))
           const sn = mk({ id: sid, kind: 'subagent', title: si.description || 'Subagent', color: SUBC, icon: 'agent', foldable: true, done: si.finished, chip: si.finished ? '' : 'running', err: sc.some((x) => x.err),
-            sub: `${si.type || 'agent'} · ${sc.length} calls · ${sf.size} files`, info: { description: si.description, type: si.type, agentId: si.agentId, calls: sc.length, files: [...sf] } })
+            sub: `${si.type || 'agent'} · ${count(sc.length, 'call')} · ${count(sf.size, 'file')}`, info: { description: si.description, type: si.type, agentId: si.agentId, calls: sc.length, files: [...sf] } })
           edges.push({ a: turn, b: sn, tree: true })
           centred(sn, y); y += ms + LGAP
           if (folded(sid, false)) { sn.folded = true; sn.sub = '▸ ' + sn.sub; addFiles(sn, sc); if (per && !LR) y += stack(sn); y -= LGAP * 0.3 }
@@ -615,6 +667,8 @@ function build(data) {
     for (const n of nodes) n.y += down
     extent = right + PAD; crossExtent = c + PAD
   }
+  // Left -> right wraps at the unzoomed height: zoomed in, the picture is taller than the view and must scroll.
+  else if (LR && nodes.length) crossExtent = Math.max(...nodes.map((n) => n.y + n.h)) + PAD
   const shared = new Set([...fileAgents].filter(([, v]) => v.size > 1).map(([f]) => f)).size
   return { nodes, edges, extent, crossExtent, Wc, sessions, shared, LR, per, rail: gut > 0 && slots === 1 }
 }
@@ -732,6 +786,22 @@ function render() {
     }
   }
   const matches = (n) => !q || `${n.title} ${n.sub || ''} ${n.info?.path || ''}`.toLowerCase().includes(q)
+  // Fonts differ between systems, so the drawn text is measured; "per" is the guess while nothing is drawn.
+  const textWidth = (t, per) => t.getComputedTextLength() || t.textContent.length * per
+  // Writes the text into at most this width, with "…" for what does not fit. True if something was left out.
+  const fitText = (t, text, width, per) => {
+    const chars = [...String(text)]
+    t.textContent = chars.join('')
+    if (textWidth(t, per) <= width) return false
+    let lo = 0, hi = chars.length - 1
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2)
+      t.textContent = chars.slice(0, mid).join('') + '…'
+      if (textWidth(t, per) <= width) lo = mid; else hi = mid - 1
+    }
+    t.textContent = chars.slice(0, lo).join('') + '…'
+    return true
+  }
   const chipColor = { WORKING: '#e5a13a', RUNNING: '#e5a13a', THINKING: '#b79cff', STOPPED: '#9aa3b2', 'NO RESULT': '#9aa3b2', ERROR: ERRC, FAILED: ERRC }
   const ink = (col) => `color-mix(in srgb, ${col} var(--ink), black)`
   const ic = (path, x, y, scale, col, parent) => el('path', { d: path, transform: `translate(${x},${y}) scale(${scale})`, fill: 'none', style: `stroke: ${ink(col)}`, 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, parent)
@@ -754,20 +824,32 @@ function render() {
       for (const d of [ft[1]].flat()) el('path', { d }, s)
     } else ic(ICON[n.icon] || ICON.Other, 18, (h - 24) / 2 + 4, 0.667, col, g)
     const pill = n.needs, chip = n.chip ? String(n.chip).toUpperCase() : ''
-    const titleMax = Math.floor((w - 46 - (pill ? 78 : chip ? 64 : 14)) / 6.2), took = n.ms === undefined || opts.compact ? '' : duration(n.ms)
-    const subMax = Math.floor((w - 46 - (pill ? 10 : 26) - (took ? took.length * 5.3 + 4 : 0)) / 5.3)
-    // Hovering shows the prompt of a turn, and in full whatever the card had to cut off.
-    const isCut = String(n.title).length > titleMax || (!opts.compact && String(n.sub ?? '').length > subMax)
-    const tip = n.prompt ? cut(n.prompt, 1500) : n.kind === 'call' ? n.sub : isCut ? [n.title, n.sub].filter(Boolean).join('\n') : ''
-    if (tip) outer.setAttribute('data-tip', tip)
-    el('text', { class: 't1', x: 46, y: opts.compact ? h / 2 + 4 : 20 }, g).textContent = cut((opts.compact && n.folded ? '▸ ' : '') + n.title, titleMax)
-    if (!opts.compact) el('text', { class: 't2', x: 46, y: 34 }, g).textContent = cut(n.sub, subMax)
+    const took = n.ms === undefined || opts.compact ? '' : duration(n.ms)
+    // Label, time and check first: title and second line get the room these leave over.
+    const title = el('text', { class: 't1', x: 46, y: opts.compact ? h / 2 + 4 : 20 }, g)
+    const sub = opts.compact ? null : el('text', { class: 't2', x: 46, y: 34 }, g)
+    let chipLeft = w - 8, subRight = n.done && !pill && n.chip !== 'error' ? w - 19 : w
     if (pill) {
       el('rect', { x: w - 74, y: opts.compact ? (h - 17) / 2 : 7, width: 68, height: 17, rx: 5, style: `fill: color-mix(in srgb, ${NEEDS} 30%, transparent)` }, g)
       ic(ICON.hand, w - 70, (opts.compact ? (h - 17) / 2 : 7) + 2, 0.5, NEEDS, g)
       el('text', { class: 'chip', x: w - 55, y: (opts.compact ? (h - 17) / 2 : 7) + 12, style: `fill: ${ink(NEEDS)}` }, g).textContent = 'NEEDS YOU'
-    } else if (chip) el('text', { class: 'chip', x: w - (opts.compact && n.done ? 28 : 8), y: opts.compact ? h / 2 + 3 : 17, 'text-anchor': 'end', style: `fill: ${ink(chipColor[chip] || n.color)}` }, g).textContent = chip
-    if (took && !pill) el('text', { class: 't2', x: w - 26, y: h - 12, 'text-anchor': 'end' }, g).textContent = took
+    } else if (chip) {
+      const x = w - (opts.compact && n.done ? 28 : 8), label = el('text', { class: 'chip', x, y: opts.compact ? h / 2 + 3 : 17, 'text-anchor': 'end', style: `fill: ${ink(chipColor[chip] || n.color)}` }, g)
+      label.textContent = chip
+      chipLeft = x - textWidth(label, 6)
+    }
+    if (took && !pill) {
+      const time = el('text', { class: 't2', x: w - 26, y: h - 12, 'text-anchor': 'end' }, g)
+      time.textContent = took
+      subRight = w - 26 - textWidth(time, 5.7)
+    }
+    // In a compact card the check is on the title's line.
+    const titleRight = pill ? w - 74 : chip ? chipLeft : opts.compact && n.done && n.chip !== 'error' ? w - 22 : w - 8
+    let isCut = fitText(title, (opts.compact && n.folded ? '▸ ' : '') + n.title, titleRight - 4 - 46, 6.4)
+    if (sub) isCut = fitText(sub, n.sub ?? '', subRight - 4 - 46, 5.7) || isCut
+    // Hovering shows the prompt of a turn, and in full whatever the card had to cut off.
+    const tip = n.prompt ? cut(n.prompt, 1500) : n.kind === 'call' ? n.sub : isCut ? [n.title, n.sub].filter(Boolean).join('\n') : ''
+    if (tip) outer.setAttribute('data-tip', tip)
     if (n.done && !pill && n.chip !== 'error') ic(ICON.check, w - 22, opts.compact ? (h - 14) / 2 : h - 21, 0.6, '#8fd7a8', g)
     r.onclick = (ev) => {
       ev.stopPropagation()
@@ -775,7 +857,8 @@ function render() {
       if (n.needs && n.term) api.plugin.request('terminal.focus', { terminalId: n.term }).catch(() => {})
     }
     if (n.foldable) r.ondblclick = () => { view.folds.set(n.id, !n.folded); render() }
-    else if (n.kind === 'file') r.ondblclick = () => openFile(n)
+    else if (n.kind === 'file') r.ondblclick = () => (['changed', 'deleted', 'moved'].includes(n.info.status) ? openDiff(n) : openFile(n))
+    else if (n.kind === 'call' && n.info.shell) r.ondblclick = () => openOutput(n)
   }
   renderSide(M)
 }
@@ -819,12 +902,12 @@ function renderSide(M) {
   const boxh = (ic, t, extra) => '<h4>' + svgi(IC[ic]) + t + (extra ? '<span class="sp">' + extra + '</span>' : '') + '</h4>'
   const kv = (k, v) => '<div class="kv"><span>' + k + '</span><b>' + v + '</b></div>'
   const turns = M.nodes.filter((n) => n.kind === 'turn').length, tools = new Set(calls.map((c) => c.tool)).size
-  let h = ''
+  const part = {}
   if (view.sel) {
-    h += '<div class="box full">' + boxh('sel', 'Selected · ' + esc(view.sel.kind), '<button class="ibtn" id="cp" data-tip="Copy">' + svgi(COPY) + '</button>' + (view.sel.kind === 'file' ? ' <button class="ibtn" id="op" data-tip="Open file in a tab">' + svgi(OPEN) + '</button>' : '') + ' <button class="ibtn" id="cl" data-tip="Close">' + svgi('<path d="M18 6 6 18"/><path d="M6 6l12 12"/>') + '</button>')
-    h += '<pre>' + esc(JSON.stringify(view.sel.info, null, 2)) + '</pre>' + (view.note ? '<div style="color:' + ERRC + '">' + esc(view.note) + '</div>' : '') + '</div>'
+    part.selected = '<div class="box full">' + boxh('sel', 'Selected · ' + esc(view.sel.kind), '<button class="ibtn" id="cp" data-tip="Copy">' + svgi(COPY) + '</button>' + (view.sel.kind === 'file' ? ' <button class="ibtn" id="op"' + (view.sel.info.status === 'deleted' ? ' data-tip="The file is deleted, double-click the card to see what it held" aria-disabled="true"' : openable(view.sel.info.path) ? ' data-tip="Open file in a tab"' : ' data-tip="Outside the workspace, cannot be opened" aria-disabled="true"') + '>' + svgi(OPEN) + '</button>' : '') + ' <button class="ibtn" id="cl" data-tip="Close">' + svgi('<path d="M18 6 6 18"/><path d="M6 6l12 12"/>') + '</button>')
+    part.selected += '<pre>' + esc(JSON.stringify(view.sel.info, null, 2)) + '</pre>' + (view.note ? '<div style="color:' + ERRC + '">' + esc(view.note) + '</div>' : '') + '</div>'
   }
-  h += '<div class="box">' + boxh('stats', 'Stats') + '<div class="tiles">' + tile(working, 'Working', 'working') + tile(blocked.length, 'Blocked', 'blocked') + tile(M.sessions.size, 'Agents', 'agents') + tile(failed, 'Failed calls', 'failed') + tile(files, 'Files touched', 'files') + tile(M.shared, 'Shared files', 'shared') + '</div></div>'
+  part.stats = '<div class="box">' + boxh('stats', 'Stats') + '<div class="tiles">' + tile(working, 'Working', 'working') + tile(blocked.length, 'Blocked', 'blocked') + tile(M.sessions.size, 'Agents', 'agents') + tile(failed, 'Failed calls', 'failed') + tile(files, 'Files touched', 'files') + tile(M.shared, 'Shared files', 'shared') + '</div></div>'
   // One line per open agent; without Orca's list, per agent that has a known context.
   const openTerms = last.open && new Set(last.open.map((a) => a.terminalId))
   const contexts = [...M.sessions.values()].map((x) => ({ agent: x.agent, term: x.term, ...contextFor(last, x) })).filter((x) => (openTerms ? openTerms.has(x.term) : x.tokens))
@@ -834,22 +917,29 @@ function renderSide(M) {
   const inbox = '<div class="none" data-tip="No agent is open"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z"/></svg></div>'
   // Only an agent with something in its context can be compacted or cleared.
   const buttons = (x) => (x.tokens ? cmds(x).trim() : '')
-  h += '<div class="box">' + boxh('battery', 'Context', contexts.length === 1 ? buttons(contexts[0]) : '') + (contexts.length ? '' : inbox) + contexts.map((x) => {
+  part.context = '<div class="box">' + boxh('battery', 'Context', contexts.length === 1 ? buttons(contexts[0]) : '') + (contexts.length ? '' : inbox) + contexts.map((x) => {
     const full = x.tokens > 0 && typeof x.pct === 'number'
     return kv(esc(x.model || x.agent), x.tokens ? short(x.tokens) + (x.size ? ' / ' + short(x.size) : '') + (full ? ' · ' + Math.round(x.pct) + ' %' : '') : '')
       + (full ? '<div class="bar"><div class="track"><i style="width:' + Math.min(100, x.pct) + '%;background:' + (x.pct >= 80 ? NEEDS : KIND_COLOR.Read) + '"></i></div></div>' : '')
       + (contexts.length > 1 && x.tokens ? '<div class="cmds">' + cmds(x) + '</div>' : '')
   }).join('') + (cmdError ? '<div style="color:' + ERRC + '">' + esc(cmdError) + '</div>' : '') + '</div>'
-  if (blocked.length) h += '<div class="box">' + boxh('bell', 'Needs attention') + blocked.map((a) => '<div class="att" data-term="' + esc(a.terminalId || '') + '" style="cursor:pointer"><em>NEEDS YOU</em><span>' + esc(a.title || a.paneKey.slice(0, 12)) + '</span></div>').join('') + '</div>'
-  h += '<div class="box">' + boxh('gauge', 'Throughput') + kv('Turns', turns) + kv('Tool calls', calls.length) + kv('Tools used', tools) + kv('Calls per turn', turns ? (calls.length / turns).toFixed(1) : '–') + kv('Subagent runs', (last.subs || []).length) + '</div>'
-  h += '<div class="box">' + boxh('tools', 'Tool spectrum') + (Object.keys(kinds).length
+  if (blocked.length) part.needs = '<div class="box">' + boxh('bell', 'Needs attention') + blocked.map((a) => '<div class="att" data-term="' + esc(a.terminalId || '') + '" style="cursor:pointer"><em>NEEDS YOU</em><span>' + esc(a.title || a.paneKey.slice(0, 12)) + '</span></div>').join('') + '</div>'
+  part.throughput = '<div class="box">' + boxh('gauge', 'Throughput') + kv('Turns', turns) + kv('Tool calls', calls.length) + kv('Tools used', tools) + kv('Calls per turn', turns ? (calls.length / turns).toFixed(1) : '–') + kv('Subagent runs', (last.subs || []).length) + '</div>'
+  part.spectrum = '<div class="box">' + boxh('tools', 'Tool spectrum') + (Object.keys(kinds).length
     ? Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, v]) => '<div class="bar"><span>' + k + '</span><div class="track"><i style="width:' + (v / max) * 100 + '%;background:' + KIND_COLOR[k] + '"></i></div>' + v + '</div>').join('')
     : '<span style="color:var(--dim)">No tool activity yet</span>') + '</div>'
-  side.innerHTML = h
+  // In the settings every area has a picture; those that are only there at times get an example.
+  areaPreview = {
+    ...part,
+    selected: part.selected || '<div class="box">' + boxh('sel', 'Selected · file') + '<pre>{\n  "path": "src/example.js"\n}</pre></div>',
+    needs: part.needs || '<div class="box">' + boxh('bell', 'Needs attention') + '<div class="att"><em>NEEDS YOU</em><span>claude</span></div></div>',
+  }
+  side.innerHTML = opts.areas.some((a) => a.on) ? opts.areas.map((a) => (a.on && part[a.id]) || '').join('')
+    : '<span style="color:var(--dim)">All areas are hidden (Settings → Status area)</span>'
   for (const b of side.querySelectorAll('button[data-cmd]')) b.onclick = () => { if (!b.ariaDisabled) confirmCommand(b.dataset.cmd, b.dataset.term) }
   for (const d of side.querySelectorAll('.att[data-term]')) d.onclick = () => d.dataset.term && api.plugin.request('terminal.focus', { terminalId: d.dataset.term }).catch(() => {})
   $('cp')?.addEventListener('click', () => navigator.clipboard?.writeText(JSON.stringify(view.sel.info, null, 2)).catch(() => {}))
-  $('op')?.addEventListener('click', () => openFile(view.sel))
+  $('op')?.addEventListener('click', () => { if (!$('op').ariaDisabled) openFile(view.sel) })
   $('cl')?.addEventListener('click', deselect)
 }
 
@@ -883,6 +973,53 @@ $('cfok').onclick = async () => {
     if (!r.sent) cmdError = 'Not sent: ' + r.error
   } catch (e) { cmdError = 'Not sent: ' + (e.message || e) }
   if (lastModel) renderSide(lastModel)
+}
+
+// Double-click on a card of a shell command: the whole command and what it printed, to read and copy.
+async function openOutput(n) {
+  let r
+  try { r = await api.plugin.request('call.output', { id: String(n.info.callId ?? n.info.t) }) } catch (e) { r = { found: false, error: e.message || String(e) } }
+  $('outt').textContent = n.title
+  $('outcmd').textContent = r.found ? r.command : ''
+  $('outtext').textContent = r.found ? r.output || (r.running ? '(still running)' : '(no output)') : 'Not available any more' + (r.error ? ': ' + r.error : '')
+  for (const b of copyButtons) { b.innerHTML = copyIcon; b.dataset.tip = 'Copy' }
+  $('outm').hidden = false
+  // The window itself takes the focus: on the close button it would draw a ring around it.
+  $('outm').firstElementChild.focus()
+}
+const closeOutput = () => { $('outm').hidden = true }
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true } catch {}
+  const t = document.createElement('textarea')
+  t.value = text; document.body.append(t); t.select()
+  const done = document.execCommand('copy')
+  t.remove()
+  return done
+}
+const copyButtons = document.querySelectorAll('#outm [data-copy]'), copyIcon = copyButtons[0].innerHTML
+for (const b of copyButtons) b.onclick = async () => {
+  const done = await copyText($(b.dataset.copy).textContent)
+  if (done) b.innerHTML = copyIcon.replace(/<rect.*\/>|<rect.*<\/path>/, '<path d="M20 6 9 17l-5-5"/>')
+  b.dataset.tip = done ? 'Copied' : 'Copy failed'
+}
+$('outx').onclick = closeOutput
+$('outm').addEventListener('mousedown', (e) => { if (e.target === $('outm')) closeOutput() })
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOutput() })
+
+// Orca opens only files inside the workspace of the call that touched them (the same rule as in the worker).
+function openable(path) {
+  const ws = [...last.calls].reverse().find((c) => c.ws && c.files.includes(path))?.ws
+  const root = (ws?.split('::')[1] ?? '').replace(/\\/g, '/').replace(/\/+$/, '')
+  // A relative name (from a shell command) is looked for in the workspace folder.
+  if (!/^([a-z]:|\/|~)/i.test(path)) return !!root && !path.split('/').includes('..')
+  return !!root && path.toLowerCase().startsWith(root.toLowerCase() + '/')
+}
+
+// A changed file opens beside its earlier text; without one to compare, the file itself opens.
+async function openDiff(n) {
+  let r
+  try { r = await api.plugin.request('file.diff', { path: n.info.path }) } catch (e) { r = { opened: false } }
+  if (!r.opened) openFile(n)
 }
 
 async function openFile(n) {
@@ -1042,9 +1179,70 @@ function syncSettingsUi() {
   $('group').classList.toggle('on', opts.group)
   $('fold').value = opts.turnsOpen; $('foldo').textContent = opts.turnsOpen
   for (const k of ['groupsFolded', 'follow', 'compact', 'notify']) $('o_' + k).checked = opts[k]
+  for (const b of document.querySelectorAll('#diffseg button')) b.classList.toggle('on', b.dataset.diff === opts.diff)
+  renderAreas()
+}
+const EYE = '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>'
+const EYE_OFF = '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><path d="M2 2l20 20"/>'
+function renderAreas() {
+  $('arealist').innerHTML = opts.areas.map((a) => {
+    const label = (a.on ? 'Hide ' : 'Show ') + AREAS[a.id]
+    // A picture of the box: without the ids of its buttons, and nothing in it can be used.
+    const box = (areaPreview[a.id] || '<div class="box"><h4>' + AREAS[a.id] + '</h4></div>').replace(/ (id|data-cmd|data-term)="[^"]*"/g, '')
+    return '<div class="area' + (a.on ? '' : ' off') + '" data-area="' + a.id + '" tabindex="0" aria-label="' + AREAS[a.id] + ', arrow keys move it"><div inert>' + box + '</div>'
+      + '<button class="ibtn eye" aria-label="' + label + '" aria-pressed="' + !a.on + '" data-tip="' + label + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (a.on ? EYE : EYE_OFF) + '</svg></button></div>'
+  }).join('')
+}
+// Show a changed list at once, and keep it.
+function setAreas(list) {
+  opts.areas = list; renderAreas(); saveSettings()
+  if (lastModel) renderSide(lastModel)
+}
+const areaEl = (id) => $('arealist').querySelector('[data-area=' + id + ']')
+$('areareset').onclick = () => setAreas(areaList())
+$('arealist').onclick = (e) => {
+  if (!e.target.closest('.eye')) return
+  const id = e.target.closest('.area').dataset.area
+  setAreas(opts.areas.map((a) => (a.id === id ? { id, on: !a.on } : a)))
+  areaEl(id).querySelector('.eye').focus()
+}
+$('arealist').onkeydown = (e) => {
+  const tile = e.target.closest('.area'), d = { ArrowUp: -1, ArrowDown: 1 }[e.key]
+  if (!tile || !d) return
+  e.preventDefault()
+  const id = tile.dataset.area, list = [...opts.areas], i = list.findIndex((a) => a.id === id), j = i + d
+  if (j < 0 || j >= list.length) return
+  ;[list[i], list[j]] = [list[j], list[i]]
+  setAreas(list)
+  areaEl(id).focus()
+}
+// Drag a picture to its new place. The window listens: moving the element would end a pointer capture.
+$('arealist').onpointerdown = (e) => {
+  const tile = e.target.closest('.area')
+  if (!tile || e.button !== 0 || e.target.closest('.eye')) return
+  e.preventDefault()
+  const list = $('arealist'), dlg = $('modal').querySelector('.dlg')
+  tile.classList.add('drag')
+  const move = (ev) => {
+    const next = [...list.children].find((c) => { const r = c.getBoundingClientRect(); return c !== tile && ev.clientY < r.top + r.height / 2 }) || null
+    if (tile.nextElementSibling !== next) list.insertBefore(tile, next)
+    const d = dlg.getBoundingClientRect()
+    if (ev.clientY < d.top + 60) dlg.scrollTop -= 12
+    else if (ev.clientY > d.bottom - 40) dlg.scrollTop += 12
+  }
+  const up = () => {
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up)
+    setAreas([...list.children].map((c) => opts.areas.find((a) => a.id === c.dataset.area)))
+  }
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
+}
+for (const b of document.querySelectorAll('#tabseg button')) b.onclick = () => {
+  for (const x of document.querySelectorAll('#tabseg button')) x.classList.toggle('on', x === b)
+  $('pg-general').hidden = b.dataset.tab !== 'general'; $('pg-areas').hidden = b.dataset.tab !== 'areas'
+  renderAreas()
 }
 function saveSettings() {
-  api.host.call('storage.set', { key: settingsKey(), value: { scope: opts.scope, size: opts.size, dir: opts.dir, group: opts.group, turnsOpen: opts.turnsOpen, groupsFolded: opts.groupsFolded, follow: opts.follow, compact: opts.compact, files: opts.files, zoom: opts.zoom } }).catch(() => {})
+  api.host.call('storage.set', { key: settingsKey(), value: { scope: opts.scope, size: opts.size, dir: opts.dir, group: opts.group, turnsOpen: opts.turnsOpen, groupsFolded: opts.groupsFolded, follow: opts.follow, compact: opts.compact, files: opts.files, zoom: opts.zoom, areas: opts.areas } }).catch(() => {})
 }
 async function loadSettings() {
   try {
@@ -1059,11 +1257,21 @@ async function loadSettings() {
       if (typeof v.group === 'boolean') opts.group = v.group
       if (Number.isFinite(v.turnsOpen)) opts.turnsOpen = Math.min(10, Math.max(1, v.turnsOpen))
       for (const k of ['groupsFolded', 'follow', 'compact']) if (typeof v[k] === 'boolean') opts[k] = v[k]
+      opts.areas = areaList(v.areas)
     }
   } catch {}
   applySize(); syncSettingsUi(); applyDirClass()
   loadNotify()
+  loadDiffMode()
   if (last) render()
+}
+// How the tab of a changed file opens: one choice for both views and for that tab (diff.html reads it).
+async function loadDiffMode() {
+  try { opts.diff = (await api.host.call('storage.get', { key: 'diff.mode' }))?.value === 'one' ? 'one' : 'split'; syncSettingsUi() } catch {}
+}
+for (const b of document.querySelectorAll('#diffseg button')) b.onclick = () => {
+  opts.diff = b.dataset.diff; syncSettingsUi()
+  api.host.call('storage.set', { key: 'diff.mode', value: opts.diff }).catch(() => {})
 }
 // One switch for both views, so the worker keeps it.
 async function loadNotify() {
@@ -1085,7 +1293,7 @@ document.addEventListener('keydown', (e) => {
 })
 $('hx').onclick = closeHelp
 helpm.addEventListener('mousedown', (e) => { if (e.target === helpm) closeHelp() })
-const openModal = () => { $('modal').hidden = false; $('settings').classList.add('on'); syncSettingsUi(); loadNotify(); askStatusline('state') }
+const openModal = () => { $('modal').hidden = false; $('settings').classList.add('on'); syncSettingsUi(); loadNotify(); loadDiffMode(); askStatusline('state') }
 const closeModal = () => { $('modal').hidden = true; $('settings').classList.remove('on') }
 $('settings').onclick = () => ($('modal').hidden ? openModal() : closeModal())
 $('mx').onclick = closeModal
