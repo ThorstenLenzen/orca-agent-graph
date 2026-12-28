@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve as resolvePath } from 'node:path'
-import { installStatusline, refreshStatusline, removeStatusline, statuslineContext, statuslineState } from './statusline.mjs'
+import { installStatusline, refreshStatusline, removeStatusline, statuslineByTerminal, statuslineContext, statuslineState } from './statusline.mjs'
 import { scanCopilot } from './copilot.mjs'
 
 const MAX_CALLS = 2000
@@ -582,6 +582,23 @@ export default async function activate(orca) {
     changed()
   }
 
+  /** The agents whose terminal is open right now, also those that have not done anything yet. null: Orca does not say. */
+  const openAgents = async (view, workspaceId) => {
+    if (view.id === null) return []
+    const list = async (params, workspaceId) => (await orca.host.call('agents.list', params)).agents
+      .filter((a) => a.terminalId && a.agent)
+      .map((a) => ({ terminalId: a.terminalId, agent: a.agent, state: a.state, workspaceId }))
+    try {
+      if (view.scope !== 'project') return await list({ workspaceId }, view.id) // as the panel names it
+      const { workspaces } = await orca.host.call('workspace.list', {})
+      const each = await Promise.all(workspaces.filter((w) => w.projectId === view.id).map(async (w) => list({ workspaceId: w.id }, await callId(w.id))))
+      return each.flat()
+    } catch (e) {
+      orca.log(`agents.list failed: ${e instanceof Error ? e.message : e}`)
+      return null
+    }
+  }
+
   orca.panels.handle('graph.read', async (input) => {
     const { sinceMs, workspaceId, scope } = asObject(input)
     const view = await viewOf({ workspaceId, scope })
@@ -633,7 +650,14 @@ export default async function activate(orca) {
     const owner = new Map()
     for (const s of shownSubs) for (const id of s.ids) owner.set(id, s.agentId)
     if (owner.size) list = list.map((c) => (c.callId && owner.has(c.callId.split('#')[0]) ? { ...c, sub: owner.get(c.callId.split('#')[0]) } : c))
-    return { at: Date.now(), prompts, contexts, outcomes: Object.fromEntries(outcomes), calls: list, agents: [...agents.values()].filter((a) => inView(a.workspaceId, view)), view: view.id, subs: shownSubs.map(({ ids, ...rest }) => ({ ...rest, calls: ids.length })) }
+    const open = await openAgents(view, workspaceId)
+    // Claude Code's status line knows model and context of a terminal before the first tool call.
+    const noted = await statuslineByTerminal()
+    const live = {}
+    for (const a of [...(open ?? []), ...list.map((c) => ({ terminalId: c.term, agent: c.agent }))]) {
+      if (a.agent === 'claude' && noted.has(a.terminalId)) live[a.terminalId] = noted.get(a.terminalId)
+    }
+    return { at: Date.now(), open, live, prompts, contexts, outcomes: Object.fromEntries(outcomes), calls: list, agents: [...agents.values()].filter((a) => inView(a.workspaceId, view)), view: view.id, subs: shownSubs.map(({ ids, ...rest }) => ({ ...rest, calls: ids.length })) }
   })
 
   // The Compact and Clear buttons type the slash command into the agent's terminal. Only these two, and only
@@ -642,9 +666,24 @@ export default async function activate(orca) {
     const { terminalId, command } = asObject(input)
     if (command !== 'compact' && command !== 'clear') return { sent: false, error: 'Unknown command' }
     if (!calls.some((c) => c.term === terminalId && (c.agent === 'claude' || c.agent === 'copilot'))) return { sent: false, error: 'Not a Claude Code or Copilot agent' }
-    if (stateOf.get(terminalId) !== 'done') return { sent: false, error: 'The agent is busy' }
+    const send = () => {
+      if (stateOf.get(terminalId) !== 'done') throw new Error('The agent is busy')
+      return orca.host.call('terminal.sendText', { terminalId, text: '/' + command, enter: true })
+    }
     try {
-      const r = await orca.host.call('terminal.sendText', { terminalId, text: '/' + command, enter: true })
+      let r
+      try {
+        r = await send()
+      } catch (e) {
+        // Orca only types into terminals of the selected worktree: bring this one to the front, then try again.
+        // Orca saves the selection with a delay, hence several tries.
+        if (!/active worktree/.test(e?.message)) throw e
+        await orca.host.call('terminal.focus', { terminalId })
+        for (let i = 0; !r; i++) {
+          await new Promise((done) => setTimeout(done, 500))
+          try { r = await send() } catch (again) { if (i >= 9 || !/active worktree/.test(again?.message)) throw again }
+        }
+      }
       return r?.accepted ? { sent: true } : { sent: false, error: 'The terminal did not accept the command' }
     } catch (e) {
       orca.log(`terminal.sendText failed: ${e instanceof Error ? e.message : e}`)

@@ -40,7 +40,7 @@
   #graph { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; }
   #wrap { cursor: grab; user-select: none; }
   #wrap.panning, #wrap.panning .node { cursor: grabbing; }
-  #zoom { position: absolute; right: 14px; bottom: 14px; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--fg) 6%, var(--base)); box-shadow: 0 2px 8px var(--shadow); }
+  #zoom { position: absolute; right: 10px; bottom: 10px; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--fg) 6%, var(--base)); box-shadow: 0 2px 8px var(--shadow); }
   #zoom .icb { width: 24px; height: 24px; border-radius: 7px; }
   #zoom #z100 { width: 42px; font-size: 11px; }
   aside { max-height: 60vh; flex: none; overflow-y: auto; overflow-x: hidden; padding: 4px 8px 10px; box-sizing: border-box; }
@@ -100,6 +100,7 @@
   .bar .track { flex: 1; min-width: 20px; }
   .bar i { display: block; height: 7px; border-radius: 3px; }
   pre { white-space: pre-wrap; word-break: break-all; font: 10.5px ui-monospace, monospace; margin: 4px 0; max-height: 40vh; overflow: auto; }
+  .none { display: flex; justify-content: center; padding: 4px 0; color: var(--dim); opacity: .6; }
   .cmds { text-align: right; }
   .box [data-cmd][aria-disabled] { opacity: .35; cursor: default; }
   .dlg p { margin: 0 0 10px; line-height: 1.45; }
@@ -272,7 +273,7 @@
     <ul>
       <li><b>Selected</b> (only while a card is selected): the raw data of that card as JSON, for example tool name, input, file path and status. The copy button puts it on the clipboard; for a file card another button opens the file in an editor tab. Click the X or empty space to close it.</li>
       <li><b>Stats</b>: six tiles. <b>Working</b> counts agents that are busy right now (only agents in a terminal). <b>Blocked</b> counts agents waiting for you. <b>Agents</b> is the number of agents with recorded calls. <b>Failed calls</b> counts tool calls that returned an error. <b>Files touched</b> counts distinct files, <b>Shared files</b> those touched by more than one agent. A number turns orange as soon as it is above zero.</li>
-      <li><b>Context</b> (Claude Code and Copilot CLI): model and tokens in context of each agent, also on the agent card. Copilot reports the window size and fill level itself; for Claude Code the status line set up adds the window size and how far the context is from being compacted, orange from 80 %. The icons <b>Compact</b> (arrows) and <b>Clear</b> (eraser) type <code>/compact</code> or <code>/clear</code> into the agent's terminal after you confirm; they work only while the agent has finished. Text already in its input line is sent along. The figures change only once the agent works again (after <code>/clear</code>: with its next tool call). <b>Set up</b> (offered once, later under Settings) makes Claude Code's status line report these values; it changes <code>~/.claude/settings.json</code>, keeps a status line you had, and <b>Remove</b> puts that one back. Values appear after the next answer. A status line set in a project's own settings takes precedence there.</li>
+      <li><b>Context</b> (Claude Code and Copilot CLI): model and tokens in context of each agent, also on the agent card. Every open agent terminal has its line and its own flow in the graph from the start; until the first answer it shows only the model (Claude Code with the status line set up; otherwise the agent's name). Without an open agent an empty tray shows. Copilot reports the window size and fill level itself; for Claude Code the status line set up adds the window size and how far the context is from being compacted, orange from 80 %. The icons <b>Compact</b> (arrows) and <b>Clear</b> (eraser) type <code>/compact</code> or <code>/clear</code> into the agent's terminal after you confirm; they work only while the agent has finished. Text already in its input line is sent along. The figures change only once the agent works again (after <code>/clear</code>: with its next tool call). <b>Set up</b> (offered once, later under Settings) makes Claude Code's status line report these values; it changes <code>~/.claude/settings.json</code>, keeps a status line you had, and <b>Remove</b> puts that one back. Values appear after the next answer. A status line set in a project's own settings takes precedence there.</li>
       <li><b>Needs attention</b> (only when an agent is blocked): one row per waiting agent. Click it to jump to that terminal.</li>
       <li><b>Throughput</b>: turns, tool calls, how many different tools were used, average calls per turn and the number of subagent runs.</li>
       <li><b>Tool spectrum</b>: a bar chart of how often each kind of tool was used (Read, Edit, Execute, Search and so on), in the same colours as the cards.</li>
@@ -423,8 +424,8 @@ const duration = (ms) => (ms < 9950 ? (ms / 1000).toFixed(1) + 's' : ms < 59500 
 // How a finished turn ended, when it did not simply succeed.
 const ENDED = { failure: 'failed', cancellation: 'stopped', interruption: 'stopped' }
 const short = (n) => (n >= 1e6 ? +(n / 1e6).toFixed(1) + 'M' : Math.round(n / 1000) + 'k')
-// The context of an agent is that of the session its newest call belongs to.
-const contextFor = (data, calls) => data.contexts?.[calls.findLast((c) => c.s)?.s]
+// The context of an agent: what the status line noted for its terminal, else that of the session its newest call belongs to.
+const contextFor = (data, s) => data.live?.[s.term] ?? data.contexts?.[s.calls.findLast((c) => c.s)?.s]
 function build(data) {
   const grouping = opts.group, LR = opts.dir === 'LR', per = opts.files === 'percall'
   const availCross = Math.max(LR ? H : 150, (LR ? wrap.clientHeight : wrap.clientWidth) - 2 * PAD)
@@ -441,6 +442,11 @@ function build(data) {
     const k = c.term || c.ws || c.agent
     if (!sessions.has(k)) sessions.set(k, { key: k, agent: c.agent, term: c.term, calls: [] })
     sessions.get(k).calls.push(c)
+  }
+  // Open agents get their flow right away, before the first tool call.
+  for (const a of data.open || []) {
+    if (!stateByTerm.has(a.terminalId)) stateByTerm.set(a.terminalId, a.state)
+    if (!sessions.has(a.terminalId)) sessions.set(a.terminalId, { key: a.terminalId, agent: a.agent, term: a.terminalId, calls: [] })
   }
   const fileAgents = new Map()
   for (const s of sessions.values()) for (const c of s.calls) for (const f of touched(c)) { if (!fileAgents.has(f)) fileAgents.set(f, new Set()); fileAgents.get(f).add(s.key) }
@@ -510,7 +516,7 @@ function build(data) {
   }
   for (const s of sessions.values()) {
     const st = stateByTerm.get(s.term), isNeeds = st === 'blocked' || st === 'waiting'
-    const agent = mk({ id: 'a:' + s.key, kind: 'agent', title: s.agent, color: AGENT, icon: 'agent', term: s.term, needs: isNeeds, foldable: true, done: st === 'done', chip: isNeeds ? '' : st,
+    const agent = mk({ id: 'a:' + s.key, kind: 'agent', title: s.agent, color: AGENT, icon: 'agent', term: s.term, needs: isNeeds, foldable: s.calls.length > 0, done: st === 'done' && s.calls.length > 0, chip: isNeeds || !s.calls.length ? '' : st,
       info: { agent: s.agent, terminal: s.term, state: st, calls: s.calls.length } })
     const byTurn = new Map()
     // Busy agents either run a tool or wait for the model.
@@ -519,9 +525,10 @@ function build(data) {
     for (const c of s.calls) { const t = c.turn || 1; if (!byTurn.has(t)) byTurn.set(t, []); byTurn.get(t).push(c) }
     const turnNos = [...byTurn.keys()].sort((a, b) => a - b), latest = turnNos[turnNos.length - 1]
     if (st === 'working') { agent.chip = busy; agent.info.state = busy } else if (st === 'done' && endOf(latest)) { agent.chip = endOf(latest); agent.done = false }
-    const context = contextFor(data, s.calls)
-    const used = context ? short(context.tokens) + (typeof context.pct === 'number' ? ' · ' + Math.round(context.pct) + ' %' : '') : ''
+    const context = contextFor(data, s)
+    const used = context?.tokens ? short(context.tokens) + (typeof context.pct === 'number' ? ' · ' + Math.round(context.pct) + ' %' : '') : ''
     agent.sub = `${used ? used + ' · ' : s.term ? s.term.replace('term_', '').slice(0, 6) + ' · ' : ''}${s.calls.length} calls · ${turnNos.length} turns`
+    if (!s.calls.length) agent.sub = context?.model ?? '' // nothing done yet: only the model
     if (context) Object.assign(agent.info, { model: context.model, contextTokens: context.tokens, ...(context.size ? { contextWindow: context.size } : {}) })
     centred(agent, y); y += ms + LGAP
     const sessionFolded = folded(agent.id, false)
@@ -680,6 +687,9 @@ function render() {
   svg.setAttribute('viewBox', `0 0 ${sw} ${sh}`)
   svg.setAttribute('width', Math.floor(sw * z)); svg.setAttribute('height', Math.floor(sh * z))
   $('z100').textContent = Math.round(opts.zoom * 100) + '%'
+  // Keep the zoom buttons clear of the scrollbars.
+  $('zoom').style.right = wrap.offsetWidth - wrap.clientWidth + 10 + 'px'
+  $('zoom').style.bottom = wrap.offsetHeight - wrap.clientHeight + 10 + 'px'
   if (!M.nodes.length) {
     // empty state: a quiet inbox icon; the hint is its tooltip
     const cx = (M.LR ? Math.max(ext, wrap.clientWidth) : wrap.clientWidth) / 2, cy = Math.max(120, wrap.clientHeight) / 2
@@ -815,15 +825,20 @@ function renderSide(M) {
     h += '<pre>' + esc(JSON.stringify(view.sel.info, null, 2)) + '</pre>' + (view.note ? '<div style="color:' + ERRC + '">' + esc(view.note) + '</div>' : '') + '</div>'
   }
   h += '<div class="box">' + boxh('stats', 'Stats') + '<div class="tiles">' + tile(working, 'Working', 'working') + tile(blocked.length, 'Blocked', 'blocked') + tile(M.sessions.size, 'Agents', 'agents') + tile(failed, 'Failed calls', 'failed') + tile(files, 'Files touched', 'files') + tile(M.shared, 'Shared files', 'shared') + '</div></div>'
-  const contexts = [...M.sessions.values()].map((x) => ({ agent: x.agent, term: x.term, ...contextFor(last, x.calls) })).filter((x) => x.tokens)
+  // One line per open agent; without Orca's list, per agent that has a known context.
+  const openTerms = last.open && new Set(last.open.map((a) => a.terminalId))
+  const contexts = [...M.sessions.values()].map((x) => ({ agent: x.agent, term: x.term, ...contextFor(last, x) })).filter((x) => (openTerms ? openTerms.has(x.term) : x.tokens))
   // Commands are only typed into an agent that has finished.
   const cmd = (x, name, label) => x.term && (x.agent === 'claude' || x.agent === 'copilot') ? '<button class="ibtn" data-cmd="' + name + '" data-term="' + esc(x.term) + '" data-tip="' + label + '" aria-label="' + label + '"' + (ag.some((a) => a.terminalId === x.term && a.state === 'done') ? '' : ' aria-disabled="true"') + '>' + svgi(CMD_ICON[name]) + '</button>' : ''
   const cmds = (x) => cmd(x, 'compact', 'Compact') + ' ' + cmd(x, 'clear', 'Clear')
-  if (contexts.length) h += '<div class="box">' + boxh('battery', 'Context', contexts.length === 1 ? cmds(contexts[0]).trim() : '') + contexts.map((x) => {
-    const full = typeof x.pct === 'number'
-    return kv(esc(x.model || x.agent), short(x.tokens) + (x.size ? ' / ' + short(x.size) : '') + (full ? ' · ' + Math.round(x.pct) + ' %' : ''))
+  const inbox = '<div class="none" data-tip="No agent is open"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z"/></svg></div>'
+  // Only an agent with something in its context can be compacted or cleared.
+  const buttons = (x) => (x.tokens ? cmds(x).trim() : '')
+  h += '<div class="box">' + boxh('battery', 'Context', contexts.length === 1 ? buttons(contexts[0]) : '') + (contexts.length ? '' : inbox) + contexts.map((x) => {
+    const full = x.tokens > 0 && typeof x.pct === 'number'
+    return kv(esc(x.model || x.agent), x.tokens ? short(x.tokens) + (x.size ? ' / ' + short(x.size) : '') + (full ? ' · ' + Math.round(x.pct) + ' %' : '') : '')
       + (full ? '<div class="bar"><div class="track"><i style="width:' + Math.min(100, x.pct) + '%;background:' + (x.pct >= 80 ? NEEDS : KIND_COLOR.Read) + '"></i></div></div>' : '')
-      + (contexts.length > 1 ? '<div class="cmds">' + cmds(x) + '</div>' : '')
+      + (contexts.length > 1 && x.tokens ? '<div class="cmds">' + cmds(x) + '</div>' : '')
   }).join('') + (cmdError ? '<div style="color:' + ERRC + '">' + esc(cmdError) + '</div>' : '') + '</div>'
   if (blocked.length) h += '<div class="box">' + boxh('bell', 'Needs attention') + blocked.map((a) => '<div class="att" data-term="' + esc(a.terminalId || '') + '" style="cursor:pointer"><em>NEEDS YOU</em><span>' + esc(a.title || a.paneKey.slice(0, 12)) + '</span></div>').join('') + '</div>'
   h += '<div class="box">' + boxh('gauge', 'Throughput') + kv('Turns', turns) + kv('Tool calls', calls.length) + kv('Tools used', tools) + kv('Calls per turn', turns ? (calls.length / turns).toFixed(1) : '–') + kv('Subagent runs', (last.subs || []).length) + '</div>'
@@ -887,7 +902,7 @@ async function load() {
     workspaceId = (await api.host.call('workspace.readContext', {}))?.workspaceId ?? null
     const data = await api.plugin.request('graph.read', { sinceMs: 0, workspaceId, scope: opts.scope }, { timeoutMs: 8000 })
     if (last && last.view !== data.view) { view.selected = null; view.sel = null; view.folds.clear() }
-    const key = JSON.stringify([data.view, data.calls.length, data.calls.at(-1)?.t, data.agents.map((a) => [a.terminalId, a.state]), data.calls.map((c) => (c.run ? 'r' : c.unfinished ? 'u' : c.ms ?? '')).join(), data.outcomes, data.contexts])
+    const key = JSON.stringify([data.view, data.calls.length, data.calls.at(-1)?.t, data.agents.map((a) => [a.terminalId, a.state]), data.calls.map((c) => (c.run ? 'r' : c.unfinished ? 'u' : c.ms ?? '')).join(), data.outcomes, data.contexts, data.open, data.live])
     if (key === lastKey && last) return // unchanged: no redraw, nothing moves
     lastKey = key; last = data
     const sy = wrap.scrollTop
@@ -1132,7 +1147,7 @@ $('hookson').onclick = async () => {
 let statusline = { state: 'unavailable', declined: true }, slError = ''
 function showStatusline() {
   const on = statusline.state === 'installed'
-  $('sl').hidden = !(statusline.state === 'missing' && !statusline.declined && last?.calls.some((c) => c.agent === 'claude'))
+  $('sl').hidden = !(statusline.state === 'missing' && !statusline.declined && [...(last?.calls ?? []), ...(last?.open ?? [])].some((c) => c.agent === 'claude'))
   $('slbtn').textContent = on ? 'Remove' : 'Set up'
   $('slbtn').disabled = statusline.state === 'unavailable'
   $('slstate').textContent = slError || (on ? 'Set up' : statusline.state === 'missing' ? 'Not set up' : 'Claude Code settings not found')

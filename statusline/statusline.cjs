@@ -12,9 +12,10 @@ process.stdin.on('end', () => {
   try { s = JSON.parse(input) } catch {}
   const c = s.context_window || {}
   try {
-    if (/^[A-Za-z0-9-]+$/.test(s.session_id || '') && c.total_input_tokens) {
+    // Written before the first answer too: the graph then shows the model of a fresh or just cleared session.
+    if (/^[A-Za-z0-9-]+$/.test(s.session_id || '')) {
       mkdirSync(join(__dirname, 'context'), { recursive: true })
-      writeFileSync(join(__dirname, 'context', s.session_id + '.json'), JSON.stringify({ tokens: c.total_input_tokens, size: c.context_window_size, pct: c.used_percentage, model: s.model && s.model.display_name }))
+      writeFileSync(join(__dirname, 'context', s.session_id + '.json'), JSON.stringify({ tokens: c.total_input_tokens || 0, size: c.context_window_size, pct: c.used_percentage, model: s.model && s.model.display_name, terminal: process.env.ORCA_TERMINAL_HANDLE }))
     }
   } catch {}
 

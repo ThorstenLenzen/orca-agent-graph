@@ -83,6 +83,19 @@ export async function removeStatusline() {
   await rm(ownDir(), { recursive: true, force: true })
 }
 
+/** What the status line last noted in each Orca terminal: after /clear this is already the new session. */
+export async function statuslineByTerminal() {
+  const dir = join(ownDir(), 'context'), newest = new Map() // terminal -> { at, context }
+  for (const n of await readdir(dir).catch(() => [])) {
+    try {
+      const file = join(dir, n), { mtimeMs } = await stat(file)
+      const { terminal, ...context } = JSON.parse(await readFile(file, 'utf8'))
+      if (terminal && !(newest.get(terminal)?.at > mtimeMs)) newest.set(terminal, { at: mtimeMs, context })
+    } catch {}
+  }
+  return new Map([...newest].map(([terminal, x]) => [terminal, x.context]))
+}
+
 /** What the status line last noted for a session, or null. */
 export async function statuslineContext(sessionId) {
   if (!/^[A-Za-z0-9-]+$/.test(sessionId)) return null

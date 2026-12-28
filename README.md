@@ -3,7 +3,9 @@
 A plugin for [Orca](https://github.com/stablyai/orca) that shows what your CLI agents are doing, as a live graph:
 **Agent → Turn → Tool calls → Files**. It works with Claude Code and GitHub Copilot CLI.
 
-The idea is inspired by AgentGraph from Kepler.
+The idea is inspired by the Agent Graph in GitKraken [Kepler](https://gitkraken.com/kepler).
+
+Read more in the [blog post about Agent File Graph](https://www.lenzen-engineering.com/posts/agent-file-graph/).
 
 ![The graph in an editor tab](panel/help/wide.png)
 
@@ -14,7 +16,8 @@ The idea is inspired by AgentGraph from Kepler.
 - Subagents with their own calls
 - Files are labelled as created, changed, moved or deleted; files touched by several agents are highlighted
 - The prompt behind each turn
-- Context used per agent, with Compact and Clear buttons
+- Every open agent terminal shows up right away, before its first tool call
+- Model and context used per agent, with Compact and Clear buttons
 - Agents that wait for you are highlighted, with an optional desktop notification
 - Stats, throughput and tool spectrum
 
@@ -58,7 +61,7 @@ requests of its own.
   It is listed in `.git/info/exclude`, so it is not committed. The plugin opens `*.graph` files.
 - Only if you click **Set up** for the context percentage: the Claude Code status line in
   `~/.claude/settings.json`, and a script in `~/.claude/agent-graph/`. A status line you had keeps running, and
-  **Remove** puts it back.
+  **Remove** puts it back. The script notes model, context and terminal of each session.
 
 **Runs**
 - The Orca CLI, to check and switch on the agent status hooks
@@ -68,7 +71,7 @@ requests of its own.
 
 | Capability | Used for |
 | --- | --- |
-| `agent:read` | Agent status and tool calls |
+| `agent:read` | The open agents, their status and tool calls |
 | `workspace:read` | Knowing which project is open |
 | `storage:own` | Keeping settings |
 | `workspace:write` | Opening a touched file or the graph tab in the editor |
