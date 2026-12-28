@@ -3,7 +3,7 @@
 A plugin for [Orca](https://github.com/stablyai/orca) that shows what your CLI agents are doing, as a live graph:
 **Agent → Turn → Tool calls → Files**. It works with Claude Code and GitHub Copilot CLI.
 
-The idea is inspired by AgentGraph from Kpler.
+The idea is inspired by AgentGraph from Kepler.
 
 ![The graph in an editor tab](panel/help/wide.png)
 
