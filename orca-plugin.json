@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "agent-file-graph",
   "name": "Agent File Graph",
-  "version": "0.10.0",
+  "version": "0.10.2",
   "description": "Live graph of your agents, their tool calls and the files they read or change. Inspired by the Agent Graph in GitKraken Kepler; tested on Linux and Windows with Claude Code and GitHub Copilot CLI.",
   "license": "MIT",
   "engines": {

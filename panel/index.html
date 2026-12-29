@@ -1036,8 +1036,10 @@ let workspaceId = null
 async function load() {
   if (!ready) return
   try {
-    workspaceId = (await api.host.call('workspace.readContext', {}))?.workspaceId ?? null
-    const data = await api.plugin.request('graph.read', { sinceMs: 0, workspaceId, scope: opts.scope }, { timeoutMs: 8000 })
+    // Without Git there is no id here: the worker finds the workspace by name and terminals and says which it is.
+    const context = await api.host.call('workspace.readContext', {})
+    const data = await api.plugin.request('graph.read', { sinceMs: 0, workspaceId: context?.workspaceId ?? null, name: context?.displayName, terminals: (context?.terminals ?? []).map((t) => t.id), scope: opts.scope }, { timeoutMs: 8000 })
+    workspaceId = context?.workspaceId ?? data.workspace ?? null
     if (last && last.view !== data.view) { view.selected = null; view.sel = null; view.folds.clear() }
     const key = JSON.stringify([data.view, data.calls.length, data.calls.at(-1)?.t, data.agents.map((a) => [a.terminalId, a.state]), data.calls.map((c) => (c.run ? 'r' : c.unfinished ? 'u' : c.ms ?? '')).join(), data.outcomes, data.contexts, data.open, data.live])
     if (key === lastKey && last) return // unchanged: no redraw, nothing moves

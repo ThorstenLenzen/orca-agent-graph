@@ -364,7 +364,8 @@ export function resolvePaths(calls, windows = process.platform === 'win32') {
   return calls.map((c) => (c.files.length ? { ...c, files: [...new Set(c.files.map((f) => resolve(c.ws, f)))] } : c))
 }
 
-// A workspace id is "<project id>::<path>"; every workspace of a project shares the first part.
+// A workspace id is "<project id>::<path>"; every workspace of a project shares the first part. Orca calls a
+// folder workspace only "folder:<id>": the worker adds its path, and orcaId takes it off again for Orca.
 export const projectOf = (workspaceId) => (workspaceId ? String(workspaceId).split('::')[0] : null)
 /** What a workspace id counts as: itself (one worktree) or its whole project. */
 export const scopeOf = (workspaceId, scope) => (scope === 'project' ? projectOf(workspaceId) : workspaceId || null)
@@ -427,27 +428,58 @@ export default async function activate(orca) {
   orca.storage.set('calls', []).catch(() => {}) // drop what earlier versions saved
   const agents = new Map() // paneKey -> {paneKey, terminalId, title, state, workspaceId, sessionId, updated}
   const turnOf = new Map() // terminalId -> current turn number
-  const stateOf = new Map() // terminalId -> last state
+  const stateOf = new Map() // terminalId -> last state of the agent itself, without its background work
   const outcomes = new Map() // "terminalId:turn" -> how the turn ended, in Orca's words (success, failure, cancellation, ...)
   let notify = (await orca.storage.get('notify')) === true // desktop notification when an agent needs the user
   let postTimer
 
   const inView = (ws, view) => view.id !== null && scopeOf(ws, view.scope) === view.id
-  // The panel names a Git worktree "identity:…", tool calls name it "<project id>::<path>". Translate the former.
+  // The panel names a Git worktree "identity:…", tool calls name it "<project id>::<path>". Translate the former,
+  // and give a folder workspace the same form.
   const aliases = new Map()
+  const short = (id) => id.startsWith('identity:') || (id.startsWith('folder:') && !id.includes('::'))
+  const orcaId = (id) => (id?.startsWith('folder:') ? id.split('::')[0] : id)
   const callId = async (workspaceId) => {
-    if (!String(workspaceId || '').startsWith('identity:')) return workspaceId
+    if (!short(String(workspaceId || ''))) return workspaceId
     if (!aliases.has(workspaceId)) {
       try {
         const { workspaces } = await orca.host.call('workspace.list', {})
-        for (const w of workspaces) if (w.id.startsWith('identity:')) aliases.set(w.id, `${w.projectId}::${w.path}`)
+        for (const w of workspaces) if (short(w.id)) aliases.set(w.id, `${w.projectId ?? w.id}::${w.path}`)
       } catch (e) {
         orca.log(`workspace.list failed: ${e instanceof Error ? e.message : e}`)
       }
     }
     return aliases.get(workspaceId) ?? workspaceId
   }
-  const viewOf = async ({ workspaceId, scope }) => ({ id: scopeOf(await callId(workspaceId), scope), scope })
+  // Calls and agents arrive with the short id of a folder workspace.
+  const settle = async () => {
+    for (const ws of new Set([...calls.map((c) => c.ws), ...[...agents.values()].map((a) => a.workspaceId)])) await callId(ws)
+    calls = calls.map((c) => (aliases.has(c.ws) ? { ...c, ws: aliases.get(c.ws) } : c))
+    for (const [key, a] of agents) if (aliases.has(a.workspaceId)) agents.set(key, { ...a, workspaceId: aliases.get(a.workspaceId) })
+  }
+  // In a project without Git, Orca gives the panel no workspace id, only the name and the terminals: what the
+  // panel does not pass comes from the worker's own context. That has the id of the workspace in front; a second
+  // window is found by its terminals, else by the name, if only one folder has it.
+  const workspaceOf = async ({ workspaceId, terminals, name } = {}) => {
+    if (workspaceId) return callId(workspaceId)
+    try {
+      const context = await orca.host.call('workspace.readContext', {})
+      const ids = new Set(Array.isArray(terminals) ? terminals : (context?.terminals ?? []).map((t) => t.id))
+      name ??= context?.displayName
+      if (context?.workspaceId && (ids.size ? context.terminals?.some((t) => ids.has(t.id)) : context.displayName === name)) return callId(context.workspaceId)
+      const known = calls.find((c) => c.ws && ids.has(c.term))?.ws ?? [...agents.values()].find((a) => a.workspaceId && ids.has(a.terminalId))?.workspaceId
+      if (known) return callId(known)
+      const named = (await orca.host.call('workspace.list', {})).workspaces.filter((w) => w.kind === 'folder' && w.name === name)
+      return named.length === 1 ? callId(named[0].id) : null
+    } catch (e) {
+      orca.log(`no workspace for the panel: ${e instanceof Error ? e.message : e}`)
+      return null
+    }
+  }
+  const viewOf = async ({ workspaceId, scope }) => {
+    await settle()
+    return { id: scopeOf(await callId(workspaceId), scope), scope }
+  }
   const changed = () => {
     if (postTimer) return
     postTimer = setTimeout(() => {
@@ -593,34 +625,38 @@ export default async function activate(orca) {
       // Copilot CLI reports "done" when a subagent finishes, while the main agent goes on. Wait for what follows before ending the turn.
       if (e.state === 'done' && subRunning(e.terminalId)) {
         pendingDone.set(e.terminalId, setTimeout(() => { pendingDone.delete(event.terminalId); onStatus(event) }, 6000))
-        e = { ...e, state: 'working' }
+        e = { ...e, state: 'working', mainAgent: e.mainAgent && { ...e.mainAgent, state: 'working' } }
       }
     }
     onStatus(e)
   })
 
   const onStatus = (e) => {
+    // Orca says "working" as long as a background shell or subagent of an agent runs, also after the agent has
+    // answered and waits for the next prompt. Turns follow the agent itself.
+    const needs = (x) => x === 'blocked' || x === 'waiting'
+    const own = needs(e.state) ? e.state : (e.mainAgent?.state ?? e.state)
     if (e.terminalId) {
       const prev = stateOf.get(e.terminalId)
       // A new turn starts when an agent goes to work after finishing (or first being seen); resuming after a question is the same turn.
-      if (e.state === 'working' && prev !== 'working' && prev !== 'blocked' && prev !== 'waiting') {
+      if (own === 'working' && prev !== 'working' && !needs(prev)) {
         turnOf.set(e.terminalId, (turnOf.get(e.terminalId) ?? 0) + 1)
       }
-      const needs = (x) => x === 'blocked' || x === 'waiting'
       if (notify && needs(e.state) && !needs(prev)) {
         orca.host.call('notifications.show', { title: 'Agent needs you', body: (e.title || 'An agent') + ' is waiting for your input.' }).catch((err) => orca.log('notify failed: ' + (err instanceof Error ? err.message : err)))
       }
-      stateOf.set(e.terminalId, e.state)
+      stateOf.set(e.terminalId, own)
       // A call still open when the agent stops was never carried out (refused, interrupted).
-      if (e.state === 'done') calls = calls.map((c) => (c.run && c.term === e.terminalId ? { ...c, run: false, unfinished: true } : c))
+      if (e.state === 'done' || (own === 'done' && prev !== 'done')) calls = calls.map((c) => (c.run && c.term === e.terminalId ? { ...c, run: false, unfinished: true } : c))
       const outcome = e.mainAgent?.outcome
-      if (e.state === 'done' && outcome) outcomes.set(e.terminalId + ':' + (turnOf.get(e.terminalId) ?? 1), outcome)
+      if (own === 'done' && outcome) outcomes.set(e.terminalId + ':' + (turnOf.get(e.terminalId) ?? 1), outcome)
     }
     agents.set(e.paneKey, {
       paneKey: e.paneKey,
       terminalId: e.terminalId ?? null,
       title: e.title ?? null,
       state: e.state,
+      answered: own === 'done' && e.state === 'working',
       workspaceId: e.workspaceId ?? null,
       sessionId: e.sessionId ?? null,
       updated: e.receivedAt ?? Date.now()
@@ -635,9 +671,9 @@ export default async function activate(orca) {
       .filter((a) => a.terminalId && a.agent)
       .map((a) => ({ terminalId: a.terminalId, agent: a.agent, state: a.state, workspaceId }))
     try {
-      if (view.scope !== 'project') return await list({ workspaceId }, view.id) // as the panel names it
+      if (view.scope !== 'project') return await list({ workspaceId: orcaId(workspaceId) }, view.id) // as the panel names it
       const { workspaces } = await orca.host.call('workspace.list', {})
-      const each = await Promise.all(workspaces.filter((w) => w.projectId === view.id).map(async (w) => list({ workspaceId: w.id }, await callId(w.id))))
+      const each = await Promise.all(workspaces.filter((w) => (w.projectId ?? w.id) === view.id).map(async (w) => list({ workspaceId: w.id }, await callId(w.id))))
       return each.flat()
     } catch (e) {
       orca.log(`agents.list failed: ${e instanceof Error ? e.message : e}`)
@@ -646,8 +682,9 @@ export default async function activate(orca) {
   }
 
   orca.panels.handle('graph.read', async (input) => {
-    const { sinceMs, workspaceId, scope } = asObject(input)
-    const view = await viewOf({ workspaceId, scope })
+    const { sinceMs, scope, ...asked } = asObject(input)
+    const workspace = await workspaceOf(asked), workspaceId = asked.workspaceId ?? workspace
+    const view = await viewOf({ workspaceId: workspace, scope })
     const cutoff = sinceMs ? Date.now() - Number(sinceMs) : 0
     // Resolve over all calls first: the full path may be older than the time window.
     let list = resolvePaths(calls).filter((c) => c.t >= cutoff && inView(c.ws, view))
@@ -705,7 +742,11 @@ export default async function activate(orca) {
     }
     // Commands and outputs can be long: the graph only says which cards have them.
     list = list.map(({ full, out, ...c }) => (full ? { ...c, shell: true } : c))
-    return { at: Date.now(), open, live, prompts, contexts, outcomes: Object.fromEntries(outcomes), calls: list, agents: [...agents.values()].filter((a) => inView(a.workspaceId, view)), view: view.id, subs: shownSubs.map(({ ids, ...rest }) => ({ ...rest, calls: ids.length })) }
+    // An agent that has answered and only has a shell left is done. A call or a subagent still at work keeps it busy.
+    const busy = new Set(list.filter((c) => c.run).map((c) => c.term))
+    for (const s of shownSubs) if (!s.finished) busy.add(list.find((c) => c.callId?.split('#')[0] === s.parentCallId)?.term)
+    const known = [...agents.values()].filter((a) => inView(a.workspaceId, view)).map(({ answered, ...a }) => (answered && !busy.has(a.terminalId) ? { ...a, state: 'done' } : a))
+    return { at: Date.now(), workspace, open, live, prompts, contexts, outcomes: Object.fromEntries(outcomes), calls: list, agents: known, view: view.id, subs: shownSubs.map(({ ids, ...rest }) => ({ ...rest, calls: ids.length })) }
   })
 
   // A changed file beside its earlier text, in an editor tab of its own.
@@ -715,6 +756,7 @@ export default async function activate(orca) {
     const { path } = asObject(input)
     if (typeof path !== 'string' || !path) return { opened: false, error: 'No file given' }
     const file = norm(path)
+    await settle()
     const call = resolvePaths(calls).reverse().find((c) => c.ws && c.files.includes(file))
     const ws = call && (await callId(call.ws)), root = rootOfWs(ws)
     if (!root) return { opened: false, error: 'No workspace known for this file' }
@@ -738,7 +780,7 @@ export default async function activate(orca) {
       await mkdir(join(root, DIFF_DIR, id), { recursive: true })
       // A new time in the file makes a tab that is already open load again.
       await writeFile(join(root, DIFF_DIR, id, name + '.agentdiff'), JSON.stringify({ id, at: Date.now() }))
-      await orca.host.call('editor.open', { workspaceId: ws, path: `${DIFF_DIR}/${id}/${name}.agentdiff` })
+      await orca.host.call('editor.open', { workspaceId: orcaId(ws), path: `${DIFF_DIR}/${id}/${name}.agentdiff` })
       return { opened: true }
     } catch (e) {
       return { opened: false, error: e instanceof Error ? e.message : String(e) }
@@ -805,6 +847,7 @@ export default async function activate(orca) {
     const { path } = asObject(input)
     if (typeof path !== 'string' || !path) return { opened: false, error: 'No file given' }
     const full = norm(path)
+    await settle()
     const call = resolvePaths(calls).reverse().find((c) => c.ws && c.files.includes(full))
     if (!call) return { opened: false, error: 'No workspace known for this file' }
     let root = norm(call.ws.split('::')[1] ?? '')
@@ -822,7 +865,7 @@ export default async function activate(orca) {
       inside = full.slice(root.length + 1)
     }
     try {
-      await orca.host.call('editor.open', { workspaceId: call.ws, path: inside })
+      await orca.host.call('editor.open', { workspaceId: orcaId(call.ws), path: inside })
       return { opened: true }
     } catch (e) {
       return { opened: false, error: e instanceof Error ? e.message : String(e) }
@@ -831,14 +874,14 @@ export default async function activate(orca) {
 
   // The tab is a custom editor, so it needs a file in the workspace to open.
   const openTab = async (workspaceId) => {
-    const id = await callId(workspaceId ?? (await orca.host.call('workspace.readContext', {}))?.workspaceId)
+    const id = await workspaceOf({ workspaceId })
     const root = String(id || '').split('::')[1]?.replace(/[\\/]+$/, '')
     if (!root || !isAbsolute(root)) return { opened: false, error: 'No workspace is open' }
     try {
       await stat(root) // fails for workspaces on a remote host
       await ignoreTabFile(root) // ignored before the file exists, so it never shows as a change
       await writeFile(join(root, TAB_FILE), '', { flag: 'wx' }).catch((e) => { if (e.code !== 'EEXIST') throw e })
-      await orca.host.call('editor.open', { workspaceId: id, path: TAB_FILE })
+      await orca.host.call('editor.open', { workspaceId: orcaId(id), path: TAB_FILE })
       return { opened: true }
     } catch (e) {
       orca.log(`open tab failed: ${e instanceof Error ? e.message : e}`)
@@ -911,7 +954,8 @@ export default async function activate(orca) {
   })
 
   orca.panels.handle('graph.clear', async (input) => {
-    const view = await viewOf(asObject(input))
+    const asked = asObject(input)
+    const view = await viewOf({ ...asked, workspaceId: await workspaceOf(asked) })
     calls = calls.filter((c) => !inView(c.ws, view))
     forgetAll() // a comparison from now on starts from what the agent finds now
     changed()
