@@ -20,6 +20,8 @@ Read more in the [blog post about Agent File Graph](https://www.lenzen-engineeri
 - Model and context used per agent, with Compact and Clear buttons
 - Agents that wait for you are highlighted, with an optional desktop notification
 - Stats, throughput and tool spectrum, in boxes you can reorder and hide
+- Zoom and drag, with a switch that keeps the whole graph in view while it grows
+- Files written by shell commands get cards too, whatever wrote them
 - Git cards say what came out (status, commit message, log); a double-click on a shell card shows the whole command
   and its output
 - A double-click on a changed file compares it with its earlier text in a tab of its own, side by side or in one column
@@ -91,6 +93,11 @@ requests of its own.
   it starts empty when Orca or the plugin restarts.
 - Only the outer tool call is visible. What a script does internally is not shown.
 - Git, script, web, move and delete cards are recognised from the command text, so unusual commands stay "Execute".
+- For shell commands the workspace and the folder of the agent's shell (from the last leading `cd`) are compared before
+  and after, so files written by a script or program show up too. Not seen: files outside that folder or ignored
+  by git, unless the command names them as the target of `>`, `>>`, `cp` or `Copy-Item`. No file cards are added
+  when more than 20 files changed, or in a folder with more than 5000 files. A file you save yourself while the
+  command runs is counted for it.
 
 ## Contributing
 

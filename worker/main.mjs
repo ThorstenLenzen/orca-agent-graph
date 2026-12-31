@@ -6,9 +6,10 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join, resolve as resolvePath } from 'node:path'
+import { dirname, join, posix, resolve as resolvePath } from 'node:path'
 import { installStatusline, refreshStatusline, removeStatusline, statuslineByTerminal, statuslineContext, statuslineState } from './statusline.mjs'
 import { outputText, llmText, clip, gitSummary } from './output.mjs'
+import { changedSince, snapshot } from './changed.mjs'
 import { committed, forgetAll, keepBefore, keptBefore, locate, textOf } from './diff.mjs'
 import { scanCopilot } from './copilot.mjs'
 
@@ -157,21 +158,62 @@ export function leadingDir(cmd) {
   return /[$~%`*?]/.test(dir) || dir === '.' || dir === '-' ? '' : dir
 }
 
+const COPY_CMDS = new Set(['cp', 'copy', 'copy-item', 'cpi'])
+// A quoted string (kept as it is), or a redirection to a file: > >> 2> &> and its target. Not ->, => or 2>&1.
+const REDIRECT_RE = /("(?:\\.|[^"\\])*"|'[^']*')|(?<![-=<>])(?:\d|&)?>>?(?![&=>(])\s*("[^"]*"|'[^']*'|[^\s;&|<>()]+)/g
+// Not a file, or a name that only the shell knows
+const noFile = (f) => !f || /[$%`*?{}]/.test(f) || f.startsWith('-') || /^\d+$/.test(f) || /^(\/dev\/.*|nul)$/i.test(f)
+const baseName = (f) => f.replace(/^.*[\\/]/, '')
+
+/** The files a single shell command writes by name: redirection targets and the destination of a copy. */
+export function writtenBy(segment) {
+  const files = new Set()
+  const rest = segment.replace(REDIRECT_RE, (all, quoted, target) => {
+    if (quoted) return all
+    const f = target.replace(/^(["'])(.*)\1$/, '$2')
+    if (!noFile(f)) files.add(f)
+    return ' '
+  })
+  const t = tokenize(rest)
+  while (t.length && (/^(sudo|do|then|else)$/.test(t[0]) || /^\w+=/.test(t[0]))) t.shift()
+  if (!COPY_CMDS.has((t[0] ?? '').toLowerCase().replace(/^.*[\\/]/, '').replace(/\.exe$/, ''))) return [...files]
+  const names = []
+  let dest = null
+  for (let i = 1; i < t.length; i++) {
+    const a = t[i]
+    // A copy of a whole folder names no single file.
+    if (/^-[dfilnpuv]*[aRr][adfilnpRruv]*$/.test(a) || /^(--recursive|--archive|-Recurse)$/i.test(a)) return [...files]
+    if (/^-Destination$/i.test(a)) dest = t[++i] ?? null
+    else if (PS_VALUE_PARAMS.test(a)) i++
+    else if (!a.startsWith('-') && !/^\/[a-z]$/i.test(a) && !a.startsWith('<')) names.push(a)
+  }
+  if (dest === null && names.length > 1) dest = names.pop()
+  if (dest === null) return [...files]
+  // "cp a.txt docs" and "cp a b docs/" copy into a folder.
+  const folder = names.length > 1 || /([\\/]|^\.{1,2})$/.test(dest) || (!baseName(dest).includes('.') && /.\.\w+$/.test(baseName(names[0] ?? '')))
+  for (const f of folder ? names.map((n) => dest.replace(/[\\/]+$/, '') + '/' + baseName(n)) : [dest]) if (!noFile(f)) files.add(f)
+  return [...files]
+}
+
 /** One part per kind of operation in a compound shell command (e.g. a script run plus an rm), and per git subcommand. */
 export function splitCommand(cmd) {
   const parts = []
+  const add = (part, text) => {
+    const prev = parts.find((x) => x.key === part.key)
+    if (prev) prev.files = [...new Set([...prev.files, ...part.files])]
+    else parts.push({ ...part, text })
+  }
   for (const text of segmentsOf(cmd)) {
     const p = parseCommand(text)
     let part = null
-    if (p.op) part = { key: p.op, op: p.op, k: null, git: null, url: null, files: p.files, mode: 'write', text }
+    if (p.op) part = { key: p.op, op: p.op, k: null, git: null, url: null, files: p.files, mode: 'write' }
     else {
       const c = classifyCommand(text)
-      if (c) part = { key: c.k === 'git' ? 'git ' + c.git : c.k, op: null, k: c.k, git: c.git ?? null, url: c.url ?? null, files: c.files, mode: c.mode, text }
+      if (c) part = { key: c.k === 'git' ? 'git ' + c.git : c.k, op: null, k: c.k, git: c.git ?? null, url: c.url ?? null, files: c.files, mode: c.mode }
     }
-    if (!part) continue
-    const prev = parts.find((x) => x.key === part.key)
-    if (prev) prev.files = [...new Set([...prev.files, ...part.files])]
-    else parts.push(part)
+    if (part) add(part, text)
+    const written = writtenBy(text)
+    if (written.length) add({ key: 'write', op: null, k: null, git: null, url: null, files: written, mode: 'write' }, text)
   }
   return parts
 }
@@ -496,7 +538,8 @@ export default async function activate(orca) {
     const command = typeof input.command === 'string' ? input.command : null
     // A shell command that does several kinds of things (script + rm) becomes one card per kind.
     const parts = command && !files.length ? splitCommand(command) : []
-    if (parts.length < 2) parts.length = 0
+    // Written files are only found by the split, so it counts also when it is the only part.
+    if (parts.length < 2 && parts[0]?.key !== 'write') parts.length = 0
     let k = null, git = null, webUrl = null, op = null
     if (!parts.length) {
       if (command && !files.length) {
@@ -537,7 +580,7 @@ export default async function activate(orca) {
     if (parts.length) {
       return parts.map((pt, i) => {
         const named = withOutput(pt.op, pt.files, out).map(inDir)
-        return { ...base, ...shell, ...summary(pt.git, pt.text, named), callId: event.callId ? (i ? event.callId + '#' + (i + 1) : event.callId) : null, files: named, mode: pt.mode, op: pt.op, cmd: pt.text.slice(0, 200), k: pt.k, git: pt.git, arg: pt.url }
+        return { ...base, ...shell, ...(pt.key === 'write' ? { writes: true } : {}), ...summary(pt.git, pt.text, named), callId: event.callId ? (i ? event.callId + '#' + (i + 1) : event.callId) : null, files: named, mode: pt.mode, op: pt.op, cmd: pt.text.slice(0, 200), k: pt.k, git: pt.git, arg: pt.url }
       })
     }
     return [{
@@ -567,7 +610,7 @@ export default async function activate(orca) {
     return isAbsolute(p) ? p : root ? root + '/' + p : null
   }
   // Returns nothing, so that the hook lets the call pass.
-  const keepChanged = async (records) => {
+  const keepChanged = async (records, where) => {
     for (const c of records) {
       if (c.mode !== 'write') continue
       for (const f of c.files) {
@@ -576,7 +619,64 @@ export default async function activate(orca) {
         const full = fullPath(found?.file ?? f, root)
         if (full) await keepBefore(full)
       }
+      // A shell command does not say whether its file is new, so look before it runs.
+      if (c.writes) {
+        const from = where ? (await where).from : rootOfWs(await callId(c.ws))
+        const paths = c.files.map((f) => (f.startsWith('~') ? null : fullPath(f, from)))
+        if (paths.length && paths.every((x) => x && !existsSync(x))) c.created = true
+      }
     }
+  }
+
+  // Shell commands also write files they do not name (a script, sed -i, an office app): the folder is compared
+  // before and after the call.
+  const snapshots = new Map() // callId -> the folder before the call
+  // A cd stays in the agent's shell while it is inside the workspace, so later commands name no folder.
+  const cwdOf = new Map() // terminalId -> the folder its shell is in
+  const foldersOf = async (event, command) => {
+    const root = rootOfWs(await callId(event.workspaceId ?? null))
+    const from = cwdOf.get(event.terminalId) ?? root
+    const dir = leadingDir(command)
+    const to = dir && !dir.startsWith('~') ? fullPath(dir, from) : null
+    const cwd = to ? posix.normalize(to).replace(/\/+$/, '') : from
+    const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p)
+    if (event.terminalId && root) cwdOf.set(event.terminalId, (fold(cwd) + '/').startsWith(fold(root) + '/') ? cwd : root)
+    return { root, from, cwd }
+  }
+  // The workspace and the shell's folder, which git may not list from above (ignored, or a repository of its own).
+  const look = async (where) => {
+    const { root, cwd } = await where
+    return Promise.all([...new Set([root, cwd])].filter(Boolean).map((folder) => snapshot(folder)))
+  }
+  /** Adds what changed on disk to the cards of a finished call. */
+  const addChanged = async (event, records, before, where) => {
+    const each = await Promise.all(((await before) ?? []).map(changedSince))
+    const found = { files: [...new Set(each.flatMap((x) => x.files))], created: [...new Set(each.flatMap((x) => x.created))] }
+    if (!found.files.length) return
+    const { from } = await where
+    const key = (f) => {
+      const full = fullPath(f, from) ?? f
+      return process.platform === 'win32' ? full.toLowerCase() : full
+    }
+    // Files that this call's cards already name as written, or a file tool that ran meanwhile.
+    const start = records[0].t // of the call: it keeps the time of the hook before it
+    const claimed = new Set(calls.filter((c) => c.mode === 'write' && (records.includes(c) || (!c.cmd && (c.run || c.t + (c.ms ?? 0) > start)))).flatMap((c) => c.files.map(key)))
+    const files = found.files.filter((f) => !claimed.has(key(f)))
+    const last = calls.indexOf(records[records.length - 1])
+    if (!files.length || last < 0) return
+    const created = found.created.filter((f) => files.includes(f))
+    let card = records.find((c) => c.mode === 'write' && !c.op) ?? (records.length === 1 && !records[0].files.length && (!records[0].k || records[0].k === 'script') ? records[0] : null)
+    if (!card) {
+      // Orca only passes on JSON, so a summary is left out and not set to undefined.
+      const { sum, ...first } = records[0]
+      card = { ...first, callId: event.callId + '#' + (records.length + 1), files: [], op: null, k: null, git: null, arg: null, writes: false, created: false }
+      calls.splice(last + 1, 0, card)
+    }
+    // Full names, so that the list of new files matches them.
+    const named = card.files.map((f) => fullPath(f, from) ?? f)
+    const all = [...new Set([...(card.created === true ? named : []), ...created])]
+    Object.assign(card, { files: [...named, ...files], mode: 'write', created: all.length ? all : false })
+    changed()
   }
 
   // Claude Code waits for this hook: only note the call and return nothing, which lets it pass.
@@ -584,11 +684,18 @@ export default async function activate(orca) {
     try {
       if (!event.callId) return // without an id the end of the call could not be matched
       const records = recordsOf(event)
-      calls.push(...records.map((c) => ({ ...c, err: false, run: true })))
+      const running = records.map((c) => ({ ...c, err: false, run: true }))
+      calls.push(...running)
       trim()
       changed()
       // The tool waits for this hook, so the files still have their old text.
-      return keepChanged(records)
+      const command = asObject(event.input).command
+      if (typeof command !== 'string') return keepChanged(running)
+      const where = foldersOf(event, command)
+      const before = look(where).catch(() => null)
+      snapshots.set(event.callId, { before, where })
+      if (snapshots.size > 50) snapshots.delete(snapshots.keys().next().value)
+      return Promise.all([keepChanged(running, where), before]).then(() => {})
     } catch (e) {
       orca.log(`hook failed: ${e instanceof Error ? e.message : e}`)
     }
@@ -602,11 +709,16 @@ export default async function activate(orca) {
       else {
         // The finished call takes the place of the running one and keeps its start, turn and order.
         const { t, turn } = calls[at], ms = Date.now() - t
-        records = records.map((c) => ({ ...c, t, turn, ms }))
+        const made = new Set(calls.filter((c) => c.writes && c.created).map((c) => c.callId))
+        records = records.map((c) => ({ ...c, t, turn, ms, ...(made.has(c.callId) && !c.err ? { created: true } : {}) }))
         calls = [...calls.slice(0, at), ...records, ...calls.slice(at).filter((c) => !isCall(c, event.callId))]
       }
       trim()
       changed()
+      const kept = event.callId ? snapshots.get(event.callId) : null
+      if (!kept) return
+      snapshots.delete(event.callId)
+      return addChanged(event, records, kept.before, kept.where).catch((e) => orca.log(`looking for changed files failed: ${e instanceof Error ? e.message : e}`))
     } catch (e) {
       orca.log(`hook failed: ${e instanceof Error ? e.message : e}`)
     }

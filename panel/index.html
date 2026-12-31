@@ -185,7 +185,7 @@
       <button class="icb" id="zout" data-tip="Zoom out (Ctrl + mouse wheel)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg></button>
       <button class="icb" id="z100" data-tip="Back to 100 %">100%</button>
       <button class="icb" id="zin" data-tip="Zoom in (Ctrl + mouse wheel)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
-      <button class="icb" id="zfit" data-tip="Fit everything"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+      <button class="icb" id="zfit" data-tip="Keep everything in view" aria-pressed="false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
     </div>
   </div>
   <div id="rz"></div>
@@ -292,7 +292,7 @@
     <img src="help/wide.png" alt="Several columns in a wide panel">
   </section>
   <section id="h-zoom"><h4>Zoom and move</h4>
-    <p><kbd>Ctrl</kbd> + mouse wheel zooms at the pointer, the wheel alone scrolls. Drag on empty space, or anywhere with the middle button, to move the graph. The buttons at its lower right zoom out and in, show the level (click it for 100 %) and fit everything into view. Zoom only scales the picture and does not rearrange the cards; to change the arrangement use <b>Card size</b> in Settings. The side panel and the tab each remember their level.</p>
+    <p><kbd>Ctrl</kbd> + mouse wheel zooms at the pointer, the wheel alone scrolls. Drag on empty space, or anywhere with the middle button, to move the graph. The buttons at its lower right zoom out and in, show the level (click it for 100 %) and keep everything in view: while that button is on, the graph is zoomed so that all of it stays visible, also when it grows or the panel is resized. Turn it off, or zoom by hand, and the level stays. Zoom only scales the picture and does not rearrange the cards; to change the arrangement use <b>Card size</b> in Settings. The side panel and the tab each remember their level.</p>
   </section>
   <section id="h-status"><h4>Status area</h4>
     <p class="only-side">The area under the graph is shown or hidden with the Statistics button. Drag the thin divider above it to change its height, double-click the divider to fit it to the content. In a wide panel the boxes sit side by side, in a narrow one they stack. It contains:</p>
@@ -445,7 +445,7 @@ function kindOf(c) {
   return 'Other'
 }
 
-const opts = { group: true, size: 100, dir: 'TB', scope: 'worktree', turnsOpen: 1, groupsFolded: true, follow: true, compact: false, notify: false, files: 'shared', zoom: 1, areas: null, diff: 'split' }
+const opts = { group: true, size: 100, dir: 'TB', scope: 'worktree', turnsOpen: 1, groupsFolded: true, follow: true, compact: false, notify: false, files: 'shared', zoom: 1, autofit: false, areas: null, diff: 'split' }
 // The boxes of the status area, in their default order. Order and visibility can be changed in the settings.
 const AREAS = { selected: 'Selected', stats: 'Stats', context: 'Context', needs: 'Needs attention', throughput: 'Throughput', spectrum: 'Tool spectrum' }
 // The stored list, without areas that no longer exist; new ones are added at the end, visible.
@@ -534,8 +534,9 @@ function build(data) {
     return items.length ? m + Math.ceil(items.length / slots) * (ms + GAP) - GAP : m
   }
   let y = PAD // main-axis cursor
-  const useOf = (src, c) => ({ src, t: c.t, write: c.mode === 'write' || kindOf(c) === 'Delete', st: kindOf(c) === 'Delete' ? 'deleted' : kindOf(c) === 'Move' ? 'moved' : c.created ? 'created' : c.mode === 'write' ? 'changed' : 'read' })
-  const usesByFile = (src, cs2, into = new Map()) => { for (const c of cs2) for (const f of touched(c)) { if (!into.has(f)) into.set(f, []); into.get(f).push(useOf(src, c)) } return into }
+  // "created" is true for all files of a call, or lists the new ones.
+  const useOf = (src, c, f) => ({ src, t: c.t, write: c.mode === 'write' || kindOf(c) === 'Delete', st: kindOf(c) === 'Delete' ? 'deleted' : kindOf(c) === 'Move' ? 'moved' : c.created === true || c.created?.includes?.(f) ? 'created' : c.mode === 'write' ? 'changed' : 'read' })
+  const usesByFile = (src, cs2, into = new Map()) => { for (const c of cs2) for (const f of touched(c)) { if (!into.has(f)) into.set(f, []); into.get(f).push(useOf(src, c, f)) } return into }
   const fileNode = (id, f, uses) => {
     const shared = fileAgents.get(f).size > 1, write = uses.some((x) => x.write)
     const hist = uses.filter((x) => x.st !== 'read').sort((a, b) => (a.t || 0) - (b.t || 0))
@@ -730,6 +731,7 @@ function render() {
   const q = $('q').value.trim().toLowerCase()
   svg.replaceChildren()
   const ext = M.nodes.length ? Math.ceil(M.extent) : 0
+  if (opts.autofit && M.nodes.length) opts.zoom = fitLevel(M)
   const z = M.nodes.length ? opts.zoom : 1
   const vw = wrap.clientWidth, vh = wrap.clientHeight
   const tall = M.LR && M.crossExtent * z > vh
@@ -1067,7 +1069,9 @@ $('totab').onclick = async () => {
 const ZMIN = 0.2, ZMAX = 3
 let zoomSave
 function setZoom(z, x = wrap.clientWidth / 2, y = wrap.clientHeight / 2) {
-  const old = opts.zoom, next = Math.round(Math.max(ZMIN, Math.min(ZMAX, z)) * 100) / 100
+  // Zooming by hand ends "keep everything in view". It may have gone below ZMIN: do not jump back up from there.
+  setAutofit(false)
+  const old = opts.zoom, next = Math.round(Math.max(Math.min(ZMIN, old), Math.min(ZMAX, z)) * 100) / 100
   if (next === old) return
   const px = (wrap.scrollLeft + x) / old, py = (wrap.scrollTop + y) / old
   opts.zoom = next
@@ -1075,19 +1079,32 @@ function setZoom(z, x = wrap.clientWidth / 2, y = wrap.clientHeight / 2) {
   wrap.scrollLeft = px * next - x; wrap.scrollTop = py * next - y
   clearTimeout(zoomSave); zoomSave = setTimeout(saveSettings, 500)
 }
-// Zooms out until all cards are visible; a small graph stays at 100 %.
-function fitZoom() {
-  if (!lastModel?.nodes.length) return setZoom(1)
-  const right = Math.max(...lastModel.nodes.map((n) => n.x + n.w)) + GUT_R
-  const bottom = Math.max(...lastModel.nodes.map((n) => n.y + H)) + PAD
-  setZoom(Math.floor(Math.min(1, wrap.offsetWidth / right, wrap.offsetHeight / bottom) * 100) / 100)
+// The zoom level at which all cards are visible; a small graph stays at 100 %.
+function fitLevel(M) {
+  // The size of the drawn picture: the extent along the reading direction has room behind the last card.
+  const right = M.LR ? Math.ceil(M.extent) : Math.max(...M.nodes.map((n) => n.x + n.w)) + GUT_R
+  const bottom = M.LR ? M.crossExtent : Math.ceil(M.extent)
+  return Math.max(0.05, Math.floor(Math.min(1, wrap.offsetWidth / right, wrap.offsetHeight / bottom) * 100) / 100)
+}
+function setAutofit(on) {
+  if (opts.autofit === on) return
+  opts.autofit = on
+  syncAutofit()
+  clearTimeout(zoomSave); zoomSave = setTimeout(saveSettings, 500)
+}
+function syncAutofit() { $('zfit').classList.toggle('on', opts.autofit); $('zfit').setAttribute('aria-pressed', opts.autofit) }
+// On: fit now and after every change of the graph or the panel. Off: the level stays as it is.
+function toggleAutofit() {
+  setAutofit(!opts.autofit)
+  if (!opts.autofit) return
+  render()
   wrap.scrollLeft = 0; wrap.scrollTop = 0
 }
 // The buttons go in steps of 20 %; from a level in between (wheel, fit) to the next step.
 $('zin').onclick = () => setZoom((Math.floor(opts.zoom * 5 + 1e-6) + 1) / 5)
 $('zout').onclick = () => setZoom((Math.ceil(opts.zoom * 5 - 1e-6) - 1) / 5)
 $('z100').onclick = () => setZoom(1)
-$('zfit').onclick = fitZoom
+$('zfit').onclick = toggleAutofit
 wrap.addEventListener('wheel', (e) => {
   if (!e.ctrlKey && !e.metaKey) return
   e.preventDefault()
@@ -1123,7 +1140,7 @@ $('clear').onclick = async () => {
 let lastW = 0, lastH = 0, raf = 0
 new ResizeObserver(() => {
   const w = wrap.clientWidth, h = wrap.clientHeight
-  if (!last || (w === lastW && (opts.dir !== 'LR' || h === lastH))) return
+  if (!last || (w === lastW && ((opts.dir !== 'LR' && !opts.autofit) || h === lastH))) return
   lastW = w; lastH = h
   cancelAnimationFrame(raf); raf = requestAnimationFrame(render)
 }).observe(wrap)
@@ -1244,7 +1261,7 @@ for (const b of document.querySelectorAll('#tabseg button')) b.onclick = () => {
   renderAreas()
 }
 function saveSettings() {
-  api.host.call('storage.set', { key: settingsKey(), value: { scope: opts.scope, size: opts.size, dir: opts.dir, group: opts.group, turnsOpen: opts.turnsOpen, groupsFolded: opts.groupsFolded, follow: opts.follow, compact: opts.compact, files: opts.files, zoom: opts.zoom, areas: opts.areas } }).catch(() => {})
+  api.host.call('storage.set', { key: settingsKey(), value: { scope: opts.scope, size: opts.size, dir: opts.dir, group: opts.group, turnsOpen: opts.turnsOpen, groupsFolded: opts.groupsFolded, follow: opts.follow, compact: opts.compact, files: opts.files, zoom: opts.zoom, autofit: opts.autofit, areas: opts.areas } }).catch(() => {})
 }
 async function loadSettings() {
   try {
@@ -1258,11 +1275,11 @@ async function loadSettings() {
       if (Number.isFinite(v.zoom)) opts.zoom = Math.min(ZMAX, Math.max(ZMIN, v.zoom))
       if (typeof v.group === 'boolean') opts.group = v.group
       if (Number.isFinite(v.turnsOpen)) opts.turnsOpen = Math.min(10, Math.max(1, v.turnsOpen))
-      for (const k of ['groupsFolded', 'follow', 'compact']) if (typeof v[k] === 'boolean') opts[k] = v[k]
+      for (const k of ['groupsFolded', 'follow', 'compact', 'autofit']) if (typeof v[k] === 'boolean') opts[k] = v[k]
       opts.areas = areaList(v.areas)
     }
   } catch {}
-  applySize(); syncSettingsUi(); applyDirClass()
+  applySize(); syncSettingsUi(); syncAutofit(); applyDirClass()
   loadNotify()
   loadDiffMode()
   if (last) render()
