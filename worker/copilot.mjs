@@ -5,7 +5,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-const MAX_PROMPT = 4000
+const MAX_PROMPT = 200000 // the graph gets a shorter piece, the turn dialog the whole
 
 export const copilotHome = () => process.env.COPILOT_HOME || join(homedir(), '.copilot')
 

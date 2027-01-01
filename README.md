@@ -24,6 +24,8 @@ Read more in the [blog post about Agent File Graph](https://www.lenzen-engineeri
 - Files written by shell commands get cards too, whatever wrote them
 - Git cards say what came out (status, commit message, log); a double-click on a shell card shows the whole command
   and its output
+- A double-click on a turn shows its whole prompt, status, model, times, tool calls and files; a file outside the
+  workspace is shown in the file manager
 - A double-click on a changed file compares it with its earlier text in a tab of its own, side by side or in one column
 
 ## Requirements

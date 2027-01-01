@@ -12,9 +12,11 @@ import { outputText, llmText, clip, gitSummary } from './output.mjs'
 import { changedSince, snapshot } from './changed.mjs'
 import { committed, forgetAll, keepBefore, keptBefore, locate, textOf } from './diff.mjs'
 import { scanCopilot } from './copilot.mjs'
+import { reveal } from './reveal.mjs'
 
 const MAX_CALLS = 2000
-const MAX_PROMPT = 4000
+const MAX_PROMPT = 4000 // per prompt in the graph
+const MAX_FULL_PROMPT = 200000 // per prompt in the turn dialog
 const WRITE_TOOLS = new Set(['edit', 'write', 'multiedit', 'notebookedit', 'str_replace_editor', 'create', 'apply_patch', 'applypatch'])
 const SEARCH_TOOLS = new Set(['glob', 'grep', 'ls', 'search', 'toolsearch'])
 const READ_TOOLS = new Set(['read', 'view', 'cat'])
@@ -322,7 +324,7 @@ export function promptsByCall(text) {
       const command = /<command-name>([^<]*)<\/command-name>/.exec(t)
       if (command) t = `${command[1]} ${/<command-args>([\s\S]*?)<\/command-args>/.exec(t)?.[1] ?? ''}`
       else if (!e.origin && /^\s*(<|\[Request interrupted)/.test(t)) continue
-      if (t.trim()) prompt = t.trim().slice(0, MAX_PROMPT)
+      if (t.trim()) prompt = t.trim().slice(0, MAX_FULL_PROMPT)
     } else if (e.type === 'assistant' && prompt && Array.isArray(content)) {
       for (const b of content) if (b.type === 'tool_use' && b.id) byCall.set(b.id, prompt)
     }
@@ -793,6 +795,22 @@ export default async function activate(orca) {
     }
   }
 
+  // The graph carries each prompt cut short; the whole text is kept here for the turn dialog.
+  const fullPrompts = new Map() // callId -> prompt
+  const promptIndex = (prompts, callId, text) => {
+    fullPrompts.delete(callId)
+    fullPrompts.set(callId, text)
+    if (fullPrompts.size > MAX_CALLS) fullPrompts.delete(fullPrompts.keys().next().value)
+    const short = text.slice(0, MAX_PROMPT)
+    if (!prompts.includes(short)) prompts.push(short)
+    return prompts.indexOf(short)
+  }
+  orca.panels.handle('prompt.read', async (input) => {
+    const { ids } = asObject(input)
+    const texts = (Array.isArray(ids) ? ids : []).map((id) => fullPrompts.get(String(id).split('#')[0])).filter(Boolean)
+    return { prompts: [...new Set(texts)] }
+  })
+
   orca.panels.handle('graph.read', async (input) => {
     const { sinceMs, scope, ...asked } = asObject(input)
     const workspace = await workspaceOf(asked), workspaceId = asked.workspaceId ?? workspace
@@ -810,10 +828,9 @@ export default async function activate(orca) {
         if (c.agent !== 'claude' || !c.callId || rootOf(c) !== r) return c
         const id = c.callId.split('#')[0], session = sessions.find((x) => x.byCall.has(id))
         if (!session) return c
-        const text = session.byCall.get(id)
-        if (!prompts.includes(text)) prompts.push(text)
+        const p = promptIndex(prompts, id, session.byCall.get(id))
         if (session.context) contexts[session.id] = session.context
-        return { ...c, p: prompts.indexOf(text), s: session.id }
+        return { ...c, p, s: session.id }
       })
     }
     // The same from Copilot CLI's session files; its sessions are known from the status events.
@@ -826,10 +843,9 @@ export default async function activate(orca) {
         if (c.agent !== 'copilot' || !c.callId) return c
         const id = c.callId.split('#')[0], session = sessions.find((x) => x.byCall.has(id))
         if (!session) return c
-        const text = session.byCall.get(id)
-        if (!prompts.includes(text)) prompts.push(text)
+        const p = promptIndex(prompts, id, session.byCall.get(id))
         if (session.context) contexts[session.id] = session.context
-        return { ...c, p: prompts.indexOf(text), s: session.id, ...(session.ended && c.run ? { run: false, unfinished: true } : {}) }
+        return { ...c, p, s: session.id, ...(session.ended && c.run ? { run: false, unfinished: true } : {}) }
       })
       for (const s of sessions) subs.push(...s.subs)
     }
@@ -982,6 +998,19 @@ export default async function activate(orca) {
     } catch (e) {
       return { opened: false, error: e instanceof Error ? e.message : String(e) }
     }
+  })
+
+  // A file outside the workspace is shown in the system's file manager. Only files the graph knows.
+  orca.panels.handle('file.reveal', async (input) => {
+    const { path } = asObject(input)
+    if (typeof path !== 'string' || !path) return { opened: false, error: 'No file given' }
+    const file = norm(path)
+    await settle()
+    const call = resolvePaths(calls).reverse().find((c) => c.files.includes(file))
+    if (!call) return { opened: false, error: 'Not a file of the graph' }
+    const full = /^~(\/|$)/.test(file) ? norm(homedir()) + file.slice(1) : fullPath(file, rootOfWs(call.ws && (await callId(call.ws))))
+    if (!full) return { opened: false, error: 'The folder of this file is not known' }
+    return reveal(resolvePath(full))
   })
 
   // The tab is a custom editor, so it needs a file in the workspace to open.

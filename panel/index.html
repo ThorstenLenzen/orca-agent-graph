@@ -109,8 +109,20 @@
   #confirm { position: fixed; inset: 0; z-index: 21; display: grid; place-items: center; background: rgba(0,0,0,.45); }
   #confirm[hidden] { display: none; }
   #outm { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(0,0,0,.45); }
-  #outm[hidden] { display: none; }
-  #outm .dlg { width: min(760px, calc(100vw - 24px)); outline: none; }
+  #outm[hidden], #turnm[hidden] { display: none; }
+  #outm .dlg, #turnm .dlg { width: min(760px, calc(100vw - 24px)); outline: none; }
+  #turnm { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(0,0,0,.45); }
+  #turnm pre { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; word-break: normal; overflow-wrap: anywhere; user-select: text; cursor: text; }
+  #turnfacts { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; user-select: text; }
+  #turnfacts span { color: var(--dim); }
+  #turnfacts b { font-weight: 600; overflow-wrap: anywhere; }
+  .turnlist { margin: 4px 0 0; max-height: 26vh; overflow: auto; user-select: text; }
+  .turnlist div { display: flex; gap: 10px; padding: 2px 0; }
+  .turnlist span { flex: none; min-width: 74px; color: var(--dim); }
+  .turnlist b { font-weight: 400; overflow-wrap: anywhere; flex: 1; }
+  .turnlist em { flex: none; font-style: normal; color: var(--dim); }
+  .fold { cursor: pointer; fill: transparent; }
+  .fold:hover { fill: color-mix(in srgb, var(--fg) 14%, transparent); }
   .outhead { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
   #outm pre { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; user-select: text; cursor: text; }
   #outcmd { max-height: 22vh; }
@@ -279,13 +291,13 @@
     <img class="only-tab" src="help/tab-subagents.png" alt="Subagent nodes with their own calls, left to right">
   </section>
   <section id="h-files"><h4>Files and connections</h4>
-    <p>Dashed lines show who started what. Faint lines lead to the files a call touched: coloured by what happened to the file (see the colour list above), grey for reads. The label on a file card says it too: CHANGED, CREATED, DELETED or MOVED. If a file was changed and later deleted, the last action counts. With <b>Per call</b> (see Settings) the label says what that one call did. Hover or select a card to bring its connections forward and fade the rest. <kbd>Double-click</kbd> a file card to open it in an editor tab (only files inside the workspace). A file that was <b>changed</b>, <b>deleted</b> or <b>moved</b> opens as a comparison in a tab of its own: <b>Side by side</b> (earlier left, now right; the arrows swap the sides) or <b>One column</b> with <b>−</b> and <b>+</b> lines. Which of the two it opens in is set under <b>Settings → Changed files open</b>; the two buttons in the tab switch for that tab only. It shows what changed since before the agent's first change with its file tools; for changes made by shell scripts, since the last commit. Long unchanged parts are folded, click to unfold. If there is nothing to compare, the file opens. The plugin keeps the earlier texts in memory only; the folder <code>.agent-graph</code> in the workspace holds placeholders for these tabs and is kept out of git. Shell commands often name a file without its folder; it is matched to the full path seen elsewhere in the same worktree, as long as only one path fits.</p>
+    <p>Dashed lines show who started what. Faint lines lead to the files a call touched: coloured by what happened to the file (see the colour list above), grey for reads. The label on a file card says it too: CHANGED, CREATED, DELETED or MOVED. If a file was changed and later deleted, the last action counts. With <b>Per call</b> (see Settings) the label says what that one call did. Hover or select a card to bring its connections forward and fade the rest. <kbd>Double-click</kbd> a file card to open it in an editor tab. A file outside the workspace, which Orca cannot open, is shown in the file manager of your system (Explorer marks the file, Linux opens its folder). A file that was <b>changed</b>, <b>deleted</b> or <b>moved</b> opens as a comparison in a tab of its own: <b>Side by side</b> (earlier left, now right; the arrows swap the sides) or <b>One column</b> with <b>−</b> and <b>+</b> lines. Which of the two it opens in is set under <b>Settings → Changed files open</b>; the two buttons in the tab switch for that tab only. It shows what changed since before the agent's first change with its file tools; for changes made by shell scripts, since the last commit. Long unchanged parts are folded, click to unfold. If there is nothing to compare, the file opens. The plugin keeps the earlier texts in memory only; the folder <code>.agent-graph</code> in the workspace holds placeholders for these tabs and is kept out of git. Shell commands often name a file without its folder; it is matched to the full path seen elsewhere in the same worktree, as long as only one path fits.</p>
     <img class="only-side" src="help/files.png" alt="Files with their connections">
     <img class="only-tab" src="help/tab-files.png" alt="Files with their connections, left to right">
   </section>
   <section id="h-fold"><h4>Fold and group</h4>
-    <p>Hover a turn to read the prompt that started it (Claude Code and Copilot CLI, read from their session files); click the turn to have it in <b>Selected</b>, where it can be copied. Hovering any card whose text is cut off shows it in full.</p>
-    <p><kbd>Double-click</kbd> an agent, a turn, a group or a subagent to fold or unfold it. A folded card is marked with ▸ and hides the calls below it; the files they touched stay visible. By default each agent shows only its latest turn and folds the earlier ones; the newest turns stay open (you choose how many in Settings). Groups are folded by default, subagents are open.</p>
+    <p>Hover a turn to read the prompt that started it (Claude Code and Copilot CLI, read from their session files); click the turn to have it in <b>Selected</b>. <kbd>Double-click</kbd> a turn for a window with the whole prompt (with a <b>Copy</b> button), status, model, context, times, its tool calls and its files. Hovering any card whose text is cut off shows it in full.</p>
+    <p><kbd>Double-click</kbd> an agent, a group or a subagent to fold or unfold it; a turn is folded by a click on its icon at the left. A folded card is marked with ▸ and hides the calls below it; the files they touched stay visible. By default each agent shows only its latest turn and folds the earlier ones; the newest turns stay open (you choose how many in Settings). Groups are folded by default, subagents are open.</p>
   </section>
   <section id="h-wide" class="only-side"><h4>Wide panels</h4>
     <p>Cards re-flow when you resize the sidebar. With enough width they form several columns. In Settings you can switch to left to right, which scrolls horizontally.</p>
@@ -299,7 +311,7 @@
     <p class="only-tab">The column right of the graph is shown or hidden with the Statistics button. Drag the thin divider to change its width, double-click the divider for the default width. It contains:</p>
     <p>Which boxes appear, and in which order, is set under <b>Settings → Status area</b>. By default:</p>
     <ul>
-      <li><b>Selected</b> (only while a card is selected): the raw data of that card as JSON, for example tool name, input, file path and status. The copy button puts it on the clipboard; for a file card another button opens the file in an editor tab. That button is greyed out for a file outside the workspace, which Orca cannot open. Click the X or empty space to close it.</li>
+      <li><b>Selected</b> (only while a card is selected): the raw data of that card as JSON, for example tool name, input, file path and status. The copy button puts it on the clipboard; for a file card another button opens the file in an editor tab. For a file outside the workspace the button shows it in the file manager. Click the X or empty space to close it.</li>
       <li><b>Stats</b>: six tiles. <b>Working</b> counts agents that are busy right now (only agents in a terminal). <b>Blocked</b> counts agents waiting for you. <b>Agents</b> is the number of agents with recorded calls. <b>Failed calls</b> counts tool calls that returned an error. <b>Files touched</b> counts distinct files, <b>Shared files</b> those touched by more than one agent. A number turns orange as soon as it is above zero.</li>
       <li><b>Context</b> (Claude Code and Copilot CLI): model and tokens in context of each agent, also on the agent card. Every open agent terminal has its line and its own flow in the graph from the start; until the first answer it shows only the model (Claude Code with the status line set up; otherwise the agent's name). Without an open agent an empty tray shows. Copilot reports the window size and fill level itself; for Claude Code the status line set up adds the window size and how far the context is from being compacted, orange from 80 %. The icons <b>Compact</b> (arrows) and <b>Clear</b> (eraser) type <code>/compact</code> or <code>/clear</code> into the agent's terminal after you confirm; they work only while the agent has finished. Text already in its input line is sent along. The figures change only once the agent works again (after <code>/clear</code>: with its next tool call). <b>Set up</b> (offered once, later under Settings) makes Claude Code's status line report these values; it changes <code>~/.claude/settings.json</code>, keeps a status line you had, and <b>Remove</b> puts that one back. Values appear after the next answer. A status line set in a project's own settings takes precedence there.</li>
       <li><b>Needs attention</b> (only when an agent is blocked): one row per waiting agent. Click it to jump to that terminal.</li>
@@ -313,7 +325,7 @@
     <p>The sliders icon opens the dialog. Changes apply immediately and are remembered. It has two tabs: <b>General</b> with the settings below, and <b>Status area</b>, which shows a small picture of every box of the status area. Drag a picture (or select it and use the arrow keys) to change the order, click its eye to hide or show the box, and <b>Reset</b> brings back the default order with everything shown. With <b>Selected</b> hidden, clicking a card shows no details, so there is no <b>Copy</b> or <b>Open file</b> button either.</p>
     <ul>
       <li><b>Card size</b> (60–140 %) scales all cards. Smaller shows more at once, larger is easier to read.</li>
-      <li><b>Keep this many turns open</b> (1–10, default 1): this many of the newest turns of each agent stay unfolded, older ones fold automatically. You can still open a folded turn by double-click.</li>
+      <li><b>Keep this many turns open</b> (1–10, default 1): this many of the newest turns of each agent stay unfolded, older ones fold automatically. You can still open a folded turn by clicking the icon on its card.</li>
       <li><b>Fold repeated calls into groups</b>: when on, a group card starts folded, so a run of identical calls takes one card. Turn it off to see every call. The Group button in the toolbar switches grouping itself on or off.</li>
       <li><b>Compact cards</b>: shows only the title line and drops the second line (file, command or pattern). Good for overview in narrow panels.</li>
       <li><b>Follow newest activity</b>: the view scrolls to the newest call as it arrives. Turn it off if you want to read an older part while the agent keeps working.</li>
@@ -353,6 +365,16 @@
   <pre id="outcmd"></pre>
   <div class="outhead"><span>Output</span><button class="ibtn" data-copy="outtext" data-tip="Copy" aria-label="Copy output"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></div>
   <pre id="outtext"></pre>
+</div></div>
+<div id="turnm" hidden><div class="dlg wide" role="dialog" aria-labelledby="turnt" tabindex="-1">
+  <h3><span id="turnt"></span> <button class="icb" id="turnx" data-tip="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></h3>
+  <div id="turnfacts"></div>
+  <div class="outhead"><span>Prompt</span><button class="ibtn" data-copy="turnprompt" data-tip="Copy" aria-label="Copy prompt"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></div>
+  <pre id="turnprompt"></pre>
+  <div class="outhead"><span>Tool calls</span></div>
+  <div class="turnlist" id="turncalls"></div>
+  <div class="outhead"><span>Files</span></div>
+  <div class="turnlist" id="turnfiles"></div>
 </div></div>
 <div id="confirm" hidden><div class="dlg" role="alertdialog" aria-labelledby="cft">
   <h3 id="cft"></h3>
@@ -599,7 +621,7 @@ function build(data) {
       const prompt = [...new Set(calls.map((c) => data.prompts?.[c.p]).filter(Boolean))].join('\n\n')
       const turn = mk({ id: tid, kind: 'turn', title: `Turn ${turnNos.indexOf(tn) + 1}`, color: TURN, icon: 'turn', term: s.term, needs: turnNeeds, foldable: true,
         done: !(tn === latest && (st === 'working' || isNeeds)) && !endOf(tn), chip: tn === latest && st === 'working' ? busy : endOf(tn) || '', err: calls.some((c) => c.err),
-        sub: `${count(calls.length, 'call')} · ${count(turnFiles.size, 'file')}`, prompt, info: { turn: turnNos.indexOf(tn) + 1, ...(prompt ? { prompt } : {}), calls: calls.length, files: [...turnFiles] } })
+        sub: `${count(calls.length, 'call')} · ${count(turnFiles.size, 'file')}`, prompt, calls, agent: s.agent, context, info: { turn: turnNos.indexOf(tn) + 1, ...(prompt ? { prompt } : {}), calls: calls.length, files: [...turnFiles] } })
       edges.push({ a: agent, b: turn, tree: true })
       centred(turn, y); y += ms + LGAP
       const { fileSrc, addFiles } = fileSet()
@@ -858,7 +880,13 @@ function render() {
       select(n)
       if (n.needs && n.term) api.plugin.request('terminal.focus', { terminalId: n.term }).catch(() => {})
     }
-    if (n.foldable) r.ondblclick = () => { view.folds.set(n.id, !n.folded); render() }
+    const toggle = () => { view.folds.set(n.id, !n.folded); render() }
+    if (n.kind === 'turn') {
+      // The icon folds (a click on it); the rest of the card selects it, a double-click opens the turn's dialog.
+      const f = el('rect', { class: 'fold', x: 14, y: (h - 24) / 2, width: 24, height: 24, rx: 6, 'data-tip': n.folded ? 'Unfold' : 'Fold' }, g)
+      f.onclick = (ev) => { ev.stopPropagation(); toggle() }
+      r.ondblclick = () => openTurn(n)
+    } else if (n.foldable) r.ondblclick = toggle
     else if (n.kind === 'file') r.ondblclick = () => (['changed', 'deleted', 'moved'].includes(n.info.status) ? openDiff(n) : openFile(n))
     else if (n.kind === 'call' && n.info.shell) r.ondblclick = () => openOutput(n)
   }
@@ -906,7 +934,7 @@ function renderSide(M) {
   const turns = M.nodes.filter((n) => n.kind === 'turn').length, tools = new Set(calls.map((c) => c.tool)).size
   const part = {}
   if (view.sel) {
-    part.selected = '<div class="box full">' + boxh('sel', 'Selected · ' + esc(view.sel.kind), '<button class="ibtn" id="cp" data-tip="Copy">' + svgi(COPY) + '</button>' + (view.sel.kind === 'file' ? ' <button class="ibtn" id="op"' + (view.sel.info.status === 'deleted' ? ' data-tip="The file is deleted, double-click the card to see what it held" aria-disabled="true"' : openable(view.sel.info.path) ? ' data-tip="Open file in a tab"' : ' data-tip="Outside the workspace, cannot be opened" aria-disabled="true"') + '>' + svgi(OPEN) + '</button>' : '') + ' <button class="ibtn" id="cl" data-tip="Close">' + svgi('<path d="M18 6 6 18"/><path d="M6 6l12 12"/>') + '</button>')
+    part.selected = '<div class="box full">' + boxh('sel', 'Selected · ' + esc(view.sel.kind), '<button class="ibtn" id="cp" data-tip="Copy">' + svgi(COPY) + '</button>' + (view.sel.kind === 'file' ? ' <button class="ibtn" id="op"' + (!openable(view.sel.info.path) ? ' data-tip="Outside the workspace: show in the file manager"' : view.sel.info.status === 'deleted' ? ' data-tip="The file is deleted, double-click the card to see what it held" aria-disabled="true"' : ' data-tip="Open file in a tab"') + '>' + svgi(OPEN) + '</button>' : '') + ' <button class="ibtn" id="cl" data-tip="Close">' + svgi('<path d="M18 6 6 18"/><path d="M6 6l12 12"/>') + '</button>')
     part.selected += '<pre>' + esc(JSON.stringify(view.sel.info, null, 2)) + '</pre>' + (view.note ? '<div style="color:' + ERRC + '">' + esc(view.note) + '</div>' : '') + '</div>'
   }
   part.stats = '<div class="box">' + boxh('stats', 'Stats') + '<div class="tiles">' + tile(working, 'Working', 'working') + tile(blocked.length, 'Blocked', 'blocked') + tile(M.sessions.size, 'Agents', 'agents') + tile(failed, 'Failed calls', 'failed') + tile(files, 'Files touched', 'files') + tile(M.shared, 'Shared files', 'shared') + '</div></div>'
@@ -984,12 +1012,58 @@ async function openOutput(n) {
   $('outt').textContent = n.title
   $('outcmd').textContent = r.found ? r.command : ''
   $('outtext').textContent = r.found ? r.output || (r.running ? '(still running)' : '(no output)') : 'Not available any more' + (r.error ? ': ' + r.error : '')
-  for (const b of copyButtons) { b.innerHTML = copyIcon; b.dataset.tip = 'Copy' }
+  resetCopyButtons()
   $('outm').hidden = false
   // The window itself takes the focus: on the close button it would draw a ring around it.
   $('outm').firstElementChild.focus()
 }
 const closeOutput = () => { $('outm').hidden = true }
+
+// Double-click on a turn: the whole prompt and everything known about the turn.
+async function openTurn(n) {
+  const calls = n.calls, start = Math.min(...calls.map((c) => c.t)), end = Math.max(...calls.map((c) => c.t + (c.ms ?? 0)))
+  const kinds = {}
+  for (const c of calls) { const k = kindOf(c); kinds[k] = (kinds[k] || 0) + 1 }
+  const failed = calls.filter((c) => c.err).length, subagents = (last.subs || []).filter((x) => calls.some((c) => c.callId === x.parentCallId))
+  const facts = [
+    ['Status', n.needs ? 'needs you' : n.chip || (n.done ? 'done' : '')],
+    ['Agent', n.agent],
+    ['Model', n.context?.model],
+    ['Context now', n.context?.tokens ? short(n.context.tokens) + (n.context.size ? ' / ' + short(n.context.size) : '') : ''],
+    ['First call', new Date(start).toLocaleString()],
+    ['First to last call', end > start ? duration(end - start) : ''],
+    ['Calls', calls.length + ' (' + Object.entries(kinds).map(([k, v]) => k + ' ' + v).join(', ') + ')'],
+    ['Failed calls', failed || ''],
+    ['Subagents', subagents.map((x) => x.description || x.type || 'agent').join(', ')],
+    ['Terminal', n.term],
+  ]
+  const row = (a, b, c) => '<div><span>' + esc(a) + '</span><b>' + esc(b) + '</b>' + (c ? '<em>' + esc(c) + '</em>' : '') + '</div>'
+  $('turnt').textContent = n.title + ' · ' + n.agent
+  $('turnfacts').innerHTML = facts.filter((f) => f[1]).map(([k, v]) => '<span>' + k + '</span><b>' + esc(String(v)) + '</b>').join('')
+  $('turncalls').innerHTML = calls.map((c) => row(callTitle(c), callSub(c), [c.run ? 'running' : c.unfinished ? 'no result' : c.err ? 'error' : '', c.ms === undefined ? '' : duration(c.ms)].filter(Boolean).join(' · '))).join('')
+  const status = new Map()
+  for (const c of calls) for (const f of touched(c)) {
+    const st = kindOf(c) === 'Delete' ? 'deleted' : kindOf(c) === 'Move' ? 'moved' : c.created === true || c.created?.includes?.(f) ? 'created' : c.mode === 'write' ? 'changed' : 'read'
+    if (st !== 'read' || !status.has(f)) status.set(f, st === 'changed' && status.get(f) === 'created' ? 'created' : st)
+  }
+  $('turnfiles').innerHTML = [...status].map(([f, st]) => row(st, f)).join('') || '<div><span>none</span></div>'
+  // The graph has the prompt cut short; ask for the whole of it.
+  const show = (text) => { $('turnprompt').textContent = text || '(no prompt known for this agent)' }
+  show(n.prompt)
+  resetCopyButtons()
+  $('turnm').hidden = false
+  $('turnm').firstElementChild.focus()
+  const title = $('turnt').textContent
+  try {
+    const r = await api.plugin.request('prompt.read', { ids: calls.map((c) => c.callId).filter(Boolean) })
+    if (r.prompts.length && $('turnt').textContent === title) show(r.prompts.join('\n\n'))
+  } catch {}
+}
+const closeTurn = () => { $('turnm').hidden = true }
+const resetCopyButtons = () => { for (const b of copyButtons) { b.innerHTML = copyIcon; b.dataset.tip = 'Copy' } }
+$('turnx').onclick = closeTurn
+$('turnm').addEventListener('mousedown', (e) => { if (e.target === $('turnm')) closeTurn() })
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTurn() })
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true } catch {}
   const t = document.createElement('textarea')
@@ -998,7 +1072,7 @@ async function copyText(text) {
   t.remove()
   return done
 }
-const copyButtons = document.querySelectorAll('#outm [data-copy]'), copyIcon = copyButtons[0].innerHTML
+const copyButtons = document.querySelectorAll('#outm [data-copy], #turnm [data-copy]'), copyIcon = copyButtons[0].innerHTML
 for (const b of copyButtons) b.onclick = async () => {
   const done = await copyText($(b.dataset.copy).textContent)
   if (done) b.innerHTML = copyIcon.replace(/<rect.*\/>|<rect.*<\/path>/, '<path d="M20 6 9 17l-5-5"/>')
@@ -1017,6 +1091,7 @@ function openable(path) {
   return !!root && path.toLowerCase().startsWith(root.toLowerCase() + '/')
 }
 
+// A file outside the workspace is shown in the system's file manager instead.
 // A changed file opens beside its earlier text; without one to compare, the file itself opens.
 async function openDiff(n) {
   let r
@@ -1027,7 +1102,7 @@ async function openDiff(n) {
 async function openFile(n) {
   view.note = ''
   try {
-    const r = await api.plugin.request('file.open', { path: n.info.path })
+    const r = await api.plugin.request(openable(n.info.path) ? 'file.open' : 'file.reveal', { path: n.info.path }, { timeoutMs: 8000 })
     if (!r.opened) view.note = 'Could not open: ' + (r.error || 'file is outside a known workspace')
   } catch (e) { view.note = 'Could not open: ' + (e.message || e) }
   if (view.note && lastModel) renderSide(lastModel)
