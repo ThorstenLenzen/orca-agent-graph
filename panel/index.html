@@ -296,8 +296,8 @@
     <img class="only-tab" src="help/tab-files.png" alt="Files with their connections, left to right">
   </section>
   <section id="h-fold"><h4>Fold and group</h4>
-    <p>Hover a turn to read the prompt that started it (Claude Code and Copilot CLI, read from their session files); click the turn to have it in <b>Selected</b>. <kbd>Double-click</kbd> a turn for a window with the whole prompt (with a <b>Copy</b> button), status, model, context, times, its tool calls and its files. Hovering any card whose text is cut off shows it in full.</p>
-    <p><kbd>Double-click</kbd> an agent, a group or a subagent to fold or unfold it; a turn is folded by a click on its icon at the left. A folded card is marked with ▸ and hides the calls below it; the files they touched stay visible. By default each agent shows only its latest turn and folds the earlier ones; the newest turns stay open (you choose how many in Settings). Groups are folded by default, subagents are open.</p>
+    <p>Hover a turn to read the prompt that started it (Claude Code and Copilot CLI, read from their session files); click the turn to have it in <b>Selected</b>. <kbd>Double-click</kbd> a turn for a window with the whole prompt (with a <b>Copy</b> button), status, model, context, times, its tool calls and its files. <kbd>Double-click</kbd> an agent for its status, model, context, counts of turns, calls, failures and files, its turns with their prompts, and the files it touched. Hovering any card whose text is cut off shows it in full.</p>
+    <p><kbd>Double-click</kbd> a group or a subagent to fold or unfold it. An agent and a turn are folded by a click on their icon at the left; a double-click on either opens its window. A folded card is marked with ▸ and hides the calls below it; the files they touched stay visible. By default each agent shows only its latest turn and folds the earlier ones; the newest turns stay open (you choose how many in Settings). Groups are folded by default, subagents are open.</p>
   </section>
   <section id="h-wide" class="only-side"><h4>Wide panels</h4>
     <p>Cards re-flow when you resize the sidebar. With enough width they form several columns. In Settings you can switch to left to right, which scrolls horizontally.</p>
@@ -369,11 +369,11 @@
 <div id="turnm" hidden><div class="dlg wide" role="dialog" aria-labelledby="turnt" tabindex="-1">
   <h3><span id="turnt"></span> <button class="icb" id="turnx" data-tip="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></h3>
   <div id="turnfacts"></div>
-  <div class="outhead"><span>Prompt</span><button class="ibtn" data-copy="turnprompt" data-tip="Copy" aria-label="Copy prompt"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></div>
+  <div class="outhead"><span id="turnh1">Prompt</span><button class="ibtn" data-copy="turnprompt" data-tip="Copy" aria-label="Copy prompt"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></div>
   <pre id="turnprompt"></pre>
-  <div class="outhead"><span>Tool calls</span></div>
+  <div class="outhead"><span id="turnh2">Tool calls</span></div>
   <div class="turnlist" id="turncalls"></div>
-  <div class="outhead"><span>Files</span></div>
+  <div class="outhead"><span id="turnh3">Files</span></div>
   <div class="turnlist" id="turnfiles"></div>
 </div></div>
 <div id="confirm" hidden><div class="dlg" role="alertdialog" aria-labelledby="cft">
@@ -603,11 +603,15 @@ function build(data) {
     const timeOf = new Map([...byTurn].map(([tn, cs]) => [tn, Math.min(...cs.map((c) => c.t))]))
     for (const x of promptOnly) { byTurn.set(x.key, []); timeOf.set(x.key, x.t) }
     const turnNos = [...byTurn.keys()].sort((a, b) => timeOf.get(a) - timeOf.get(b)), latest = turnNos[turnNos.length - 1]
+    const promptOf = (tn) => own.has(tn) ? data.prompts?.[own.get(tn).p] ?? '' : [...new Set(byTurn.get(tn).map((c) => data.prompts?.[c.p]).filter(Boolean))].join('\n\n')
+    // The agent's double-click dialog: its turns in order, with their prompts and calls.
+    agent.turnList = turnNos.map((tn, i) => ({ no: i + 1, calls: byTurn.get(tn), prompt: promptOf(tn), promptKey: own.get(tn)?.key }))
     if (st === 'working') { agent.chip = busy; agent.info.state = busy } else if (st === 'done' && endOf(latest)) { agent.chip = endOf(latest); agent.done = false }
     const context = contextFor(data, s)
     const used = context?.tokens ? short(context.tokens) + (typeof context.pct === 'number' ? ' · ' + Math.round(context.pct) + ' %' : '') : ''
     agent.sub = `${used ? used + ' · ' : s.term ? s.term.replace('term_', '').slice(0, 6) + ' · ' : ''}${count(s.calls.length, 'call')} · ${count(turnNos.length, 'turn')}`
     if (!s.calls.length) agent.sub = context?.model ?? '' // nothing done yet: only the model
+    Object.assign(agent, { context, agentCalls: s.calls, agentTerm: s.term })
     if (context) Object.assign(agent.info, { model: context.model, contextTokens: context.tokens, ...(context.size ? { contextWindow: context.size } : {}) })
     centred(agent, y); y += ms + LGAP
     const sessionFolded = folded(agent.id, false)
@@ -622,7 +626,7 @@ function build(data) {
       const calls = byTurn.get(tn), tid = `t:${s.key}:${tn}`
       const turnFiles = new Set(calls.flatMap(touched))
       const turnNeeds = tn === latest && isNeeds
-      const prompt = own.has(tn) ? data.prompts?.[own.get(tn).p] ?? '' : [...new Set(calls.map((c) => data.prompts?.[c.p]).filter(Boolean))].join('\n\n')
+      const prompt = promptOf(tn)
       const turn = mk({ id: tid, kind: 'turn', title: `Turn ${turnNos.indexOf(tn) + 1}`, color: TURN, icon: 'turn', term: s.term, needs: turnNeeds, foldable: true, promptKey: own.get(tn)?.key,
         done: !(tn === latest && (st === 'working' || isNeeds)) && !endOf(tn), chip: tn === latest && st === 'working' ? busy : endOf(tn) || '', err: calls.some((c) => c.err),
         sub: `${count(calls.length, 'call')} · ${count(turnFiles.size, 'file')}`, prompt, calls, agent: s.agent, context, info: { turn: turnNos.indexOf(tn) + 1, ...(prompt ? { prompt } : {}), calls: calls.length, files: [...turnFiles] } })
@@ -885,11 +889,13 @@ function render() {
       if (n.needs && n.term) api.plugin.request('terminal.focus', { terminalId: n.term }).catch(() => {})
     }
     const toggle = () => { view.folds.set(n.id, !n.folded); render() }
-    if (n.kind === 'turn') {
-      // The icon folds (a click on it); the rest of the card selects it, a double-click opens the turn's dialog.
-      const f = el('rect', { class: 'fold', x: 14, y: (h - 24) / 2, width: 24, height: 24, rx: 6, 'data-tip': n.folded ? 'Unfold' : 'Fold' }, g)
-      f.onclick = (ev) => { ev.stopPropagation(); toggle() }
-      r.ondblclick = () => openTurn(n)
+    if (n.kind === 'turn' || n.kind === 'agent') {
+      // The icon folds (a click on it); the rest of the card selects it, a double-click opens its dialog.
+      if (n.kind === 'turn' || n.foldable) {
+        const f = el('rect', { class: 'fold', x: 14, y: (h - 24) / 2, width: 24, height: 24, rx: 6, 'data-tip': n.folded ? 'Unfold' : 'Fold' }, g)
+        f.onclick = (ev) => { ev.stopPropagation(); toggle() }
+      }
+      r.ondblclick = () => (n.kind === 'turn' ? openTurn(n) : openAgent(n))
     } else if (n.foldable) r.ondblclick = toggle
     else if (n.kind === 'file') r.ondblclick = () => (['changed', 'deleted', 'moved'].includes(n.info.status) ? openDiff(n) : openFile(n))
     else if (n.kind === 'call' && n.info.shell) r.ondblclick = () => openOutput(n)
@@ -1023,6 +1029,51 @@ async function openOutput(n) {
 }
 const closeOutput = () => { $('outm').hidden = true }
 
+// Rows of the turn and agent dialogs: a label, a value and an optional note.
+const dialogRow = (a, b, c) => '<div><span>' + esc(a) + '</span><b>' + esc(b) + '</b>' + (c ? '<em>' + esc(c) + '</em>' : '') + '</div>'
+// What each file of these calls became: read, created, changed, moved or deleted.
+function fileStatus(calls) {
+  const status = new Map()
+  for (const c of calls) for (const f of touched(c)) {
+    const st = kindOf(c) === 'Delete' ? 'deleted' : kindOf(c) === 'Move' ? 'moved' : c.created === true || c.created?.includes?.(f) ? 'created' : c.mode === 'write' ? 'changed' : 'read'
+    if (st !== 'read' || !status.has(f)) status.set(f, st === 'changed' && status.get(f) === 'created' ? 'created' : st)
+  }
+  return status
+}
+
+// Double-click on an agent: what it has done, its turns with their prompts, and the files it touched.
+async function openAgent(n) {
+  const calls = n.agentCalls || [], turns = n.turnList || []
+  const start = calls.length ? Math.min(...calls.map((c) => c.t)) : 0, end = calls.length ? Math.max(...calls.map((c) => c.t + (c.ms ?? 0))) : 0
+  const kinds = {}
+  for (const c of calls) { const k = kindOf(c); kinds[k] = (kinds[k] || 0) + 1 }
+  const failed = calls.filter((c) => c.err).length, subagents = (last.subs || []).filter((x) => calls.some((c) => c.callId === x.parentCallId))
+  const files = fileStatus(calls), quiet = turns.filter((t) => !t.calls.length).length
+  const facts = [
+    ['Status', n.needs ? 'needs you' : n.chip || (n.done ? 'done' : '')],
+    ['Agent', n.title],
+    ['Model', n.context?.model],
+    ['Context now', n.context?.tokens ? short(n.context.tokens) + (n.context.size ? ' / ' + short(n.context.size) : '') : ''],
+    ['Turns', turns.length ? turns.length + (quiet ? ' (' + quiet + ' without a tool call)' : '') : ''],
+    ['Calls', calls.length ? calls.length + ' (' + Object.entries(kinds).map(([k, v]) => k + ' ' + v).join(', ') + ')' : 'none yet'],
+    ['Failed calls', failed || ''],
+    ['Files touched', files.size || ''],
+    ['Subagents', subagents.map((x) => x.description || x.type || 'agent').join(', ')],
+    ['First call', calls.length ? new Date(start).toLocaleString() : ''],
+    ['Last call', calls.length ? new Date(end).toLocaleString() : ''],
+    ['Terminal', n.agentTerm],
+  ]
+  $('turnt').textContent = 'Agent · ' + n.title
+  $('turnfacts').innerHTML = facts.filter((f) => f[1]).map(([k, v]) => '<span>' + k + '</span><b>' + esc(String(v)) + '</b>').join('')
+  $('turnh1').textContent = 'Prompts'; $('turnh2').textContent = 'Turns'; $('turnh3').textContent = 'Files'
+  $('turnprompt').textContent = turns.map((t) => 'Turn ' + t.no + (t.calls.length ? '' : ' (no tool call)') + '\n' + (t.prompt || '(no prompt known)')).join('\n\n') || '(no turn yet)'
+  $('turncalls').innerHTML = turns.map((t) => dialogRow('Turn ' + t.no, (t.prompt || '').split('\n')[0].slice(0, 120), t.calls.length ? count(t.calls.length, 'call') + ' · ' + count(new Set(t.calls.flatMap(touched)).size, 'file') : 'no tool call')).join('') || '<div><span>none</span></div>'
+  $('turnfiles').innerHTML = [...files].map(([f, st]) => dialogRow(st, f)).join('') || '<div><span>none</span></div>'
+  resetCopyButtons()
+  $('turnm').hidden = false
+  $('turnm').firstElementChild.focus()
+}
+
 // Double-click on a turn: the whole prompt and everything known about the turn.
 async function openTurn(n) {
   const calls = n.calls, start = calls.length ? Math.min(...calls.map((c) => c.t)) : 0, end = calls.length ? Math.max(...calls.map((c) => c.t + (c.ms ?? 0))) : 0
@@ -1041,16 +1092,11 @@ async function openTurn(n) {
     ['Subagents', subagents.map((x) => x.description || x.type || 'agent').join(', ')],
     ['Terminal', n.term],
   ]
-  const row = (a, b, c) => '<div><span>' + esc(a) + '</span><b>' + esc(b) + '</b>' + (c ? '<em>' + esc(c) + '</em>' : '') + '</div>'
   $('turnt').textContent = n.title + ' · ' + n.agent
   $('turnfacts').innerHTML = facts.filter((f) => f[1]).map(([k, v]) => '<span>' + k + '</span><b>' + esc(String(v)) + '</b>').join('')
-  $('turncalls').innerHTML = calls.map((c) => row(callTitle(c), callSub(c), [c.run ? 'running' : c.unfinished ? 'no result' : c.err ? 'error' : '', c.ms === undefined ? '' : duration(c.ms)].filter(Boolean).join(' · '))).join('') || '<div><span>none</span></div>'
-  const status = new Map()
-  for (const c of calls) for (const f of touched(c)) {
-    const st = kindOf(c) === 'Delete' ? 'deleted' : kindOf(c) === 'Move' ? 'moved' : c.created === true || c.created?.includes?.(f) ? 'created' : c.mode === 'write' ? 'changed' : 'read'
-    if (st !== 'read' || !status.has(f)) status.set(f, st === 'changed' && status.get(f) === 'created' ? 'created' : st)
-  }
-  $('turnfiles').innerHTML = [...status].map(([f, st]) => row(st, f)).join('') || '<div><span>none</span></div>'
+  $('turnh1').textContent = 'Prompt'; $('turnh2').textContent = 'Tool calls'; $('turnh3').textContent = 'Files'
+  $('turncalls').innerHTML = calls.map((c) => dialogRow(callTitle(c), callSub(c), [c.run ? 'running' : c.unfinished ? 'no result' : c.err ? 'error' : '', c.ms === undefined ? '' : duration(c.ms)].filter(Boolean).join(' · '))).join('') || '<div><span>none</span></div>'
+  $('turnfiles').innerHTML = [...fileStatus(calls)].map(([f, st]) => dialogRow(st, f)).join('') || '<div><span>none</span></div>'
   // The graph has the prompt cut short; ask for the whole of it.
   const show = (text) => { $('turnprompt').textContent = text || '(no prompt known for this agent)' }
   show(n.prompt)
