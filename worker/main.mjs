@@ -311,6 +311,9 @@ async function scanSubagents(wsRoot) {
  * Which prompt led to which tool call, from the lines of a Claude Code session file. Only what a person typed
  * counts: tool results, notifications and injected notes are "user" entries as well.
  */
+// Claude Code commands answered by the CLI itself: they clear, configure or show things and are no turn of the agent.
+const LOCAL_COMMANDS = new Set(['/clear', '/compact', '/model', '/config', '/help', '/cost', '/status', '/login', '/logout', '/permissions', '/exit', '/doctor', '/memory', '/theme', '/vim', '/bug', '/ide', '/resume', '/context'])
+
 export function humanPrompts(text) {
   const turns = []
   let cur = null
@@ -322,6 +325,7 @@ export function humanPrompts(text) {
       if (e.origin && e.origin.kind !== 'human') continue
       let t = typeof content === 'string' ? content : Array.isArray(content) && !content.some((b) => b.type === 'tool_result') ? content.filter((b) => b.type === 'text').map((b) => b.text).join('\n') : ''
       const command = /<command-name>([^<]*)<\/command-name>/.exec(t)
+      if (command && LOCAL_COMMANDS.has(command[1].trim())) { cur = null; continue } // not work of the agent: no turn
       if (command) t = `${command[1]} ${/<command-args>([\s\S]*?)<\/command-args>/.exec(t)?.[1] ?? ''}`
       else if (!e.origin && /^\s*(<|\[Request interrupted)/.test(t)) continue
       if (t.trim()) {
