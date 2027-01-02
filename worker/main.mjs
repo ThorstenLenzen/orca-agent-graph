@@ -311,9 +311,9 @@ async function scanSubagents(wsRoot) {
  * Which prompt led to which tool call, from the lines of a Claude Code session file. Only what a person typed
  * counts: tool results, notifications and injected notes are "user" entries as well.
  */
-export function promptsByCall(text) {
-  const byCall = new Map()
-  let prompt = null
+export function humanPrompts(text) {
+  const turns = []
+  let cur = null
   for (const line of String(text).split('\n')) {
     let e
     try { e = JSON.parse(line) } catch { continue }
@@ -324,12 +324,23 @@ export function promptsByCall(text) {
       const command = /<command-name>([^<]*)<\/command-name>/.exec(t)
       if (command) t = `${command[1]} ${/<command-args>([\s\S]*?)<\/command-args>/.exec(t)?.[1] ?? ''}`
       else if (!e.origin && /^\s*(<|\[Request interrupted)/.test(t)) continue
-      if (t.trim()) prompt = t.trim().slice(0, MAX_FULL_PROMPT)
-    } else if (e.type === 'assistant' && prompt && Array.isArray(content)) {
-      for (const b of content) if (b.type === 'tool_use' && b.id) byCall.set(b.id, prompt)
+      if (t.trim()) {
+        const last = turns[turns.length - 1]
+        cur = { text: t.trim().slice(0, MAX_FULL_PROMPT), t: Date.parse(e.timestamp) || last?.t || 0, ids: [] }
+        turns.push(cur)
+      }
+    } else if (e.type === 'assistant' && cur && Array.isArray(content)) {
+      for (const b of content) if (b.type === 'tool_use' && b.id) cur.ids.push(b.id)
     }
   }
-  return byCall
+  return turns
+}
+
+const byCallOf = (turns) => new Map(turns.flatMap((p) => p.ids.map((id) => [id, p.text])))
+
+/** Which prompt led to which tool call. */
+export function promptsByCall(text) {
+  return byCallOf(humanPrompts(text))
 }
 
 /** Tokens in context and model after the last answer of a Claude Code session file (not counting subagents). */
@@ -360,7 +371,8 @@ async function scanPrompts(wsRoot, since) {
         let c = promptCache.get(file)
         if (!c || c.sig !== sig) {
           const text = await readFile(file, 'utf8')
-          c = { sig, id: n.slice(0, -6), byCall: promptsByCall(text), context: contextOf(text) }
+          const turns = humanPrompts(text)
+          c = { sig, id: n.slice(0, -6), turns, byCall: byCallOf(turns), context: contextOf(text) }
           promptCache.set(file, c)
         }
         found.push(c)
@@ -822,6 +834,8 @@ export default async function activate(orca) {
     const rootOf = (c) => (c.ws?.split('::')[1] ?? '').replace(/[\\/]+$/, '')
     const prompts = [], contexts = {}
     const claude = list.filter((c) => c.agent === 'claude' && c.callId && rootOf(c))
+    // Prompts that led to no tool call: a turn of their own, placed by time among the others.
+    const turns = []
     for (const r of new Set(claude.map(rootOf))) {
       const sessions = await scanPrompts(r, Math.min(...claude.filter((c) => rootOf(c) === r).map((c) => c.t)) - 60000)
       list = list.map((c) => {
@@ -832,6 +846,16 @@ export default async function activate(orca) {
         if (session.context) contexts[session.id] = session.context
         return { ...c, p, s: session.id }
       })
+      const termOf = new Map(list.filter((c) => c.s && c.term).map((c) => [c.s, c.term]))
+      for (const session of sessions) {
+        const term = termOf.get(session.id)
+        if (!term) continue
+        session.turns.forEach((turn, i) => {
+          if (turn.ids.length || turn.t < cutoff) return
+          const key = `${session.id}:${i}`
+          turns.push({ term, s: session.id, t: turn.t, key, p: promptIndex(prompts, key, turn.text) })
+        })
+      }
     }
     // The same from Copilot CLI's session files; its sessions are known from the status events.
     const subs = []
@@ -874,7 +898,7 @@ export default async function activate(orca) {
     const busy = new Set(list.filter((c) => c.run).map((c) => c.term))
     for (const s of shownSubs) if (!s.finished) busy.add(list.find((c) => c.callId?.split('#')[0] === s.parentCallId)?.term)
     const known = [...agents.values()].filter((a) => inView(a.workspaceId, view)).map(({ answered, ...a }) => (answered && !busy.has(a.terminalId) ? { ...a, state: 'done' } : a))
-    return { at: Date.now(), workspace, open, live, prompts, contexts, outcomes: Object.fromEntries(outcomes), calls: list, agents: known, view: view.id, subs: shownSubs.map(({ ids, ...rest }) => ({ ...rest, calls: ids.length })) }
+    return { at: Date.now(), workspace, open, live, prompts, contexts, turns, outcomes: Object.fromEntries(outcomes), calls: list, agents: known, view: view.id, subs: shownSubs.map(({ ids, ...rest }) => ({ ...rest, calls: ids.length })) }
   })
 
   // A changed file beside its earlier text, in an editor tab of its own.

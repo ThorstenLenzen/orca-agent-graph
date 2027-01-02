@@ -598,7 +598,11 @@ function build(data) {
     const busy = s.calls.some((c) => c.run) ? 'running' : 'thinking'
     const endOf = (turn) => ENDED[data.outcomes?.[s.term + ':' + turn]]
     for (const c of s.calls) { const t = c.turn || 1; if (!byTurn.has(t)) byTurn.set(t, []); byTurn.get(t).push(c) }
-    const turnNos = [...byTurn.keys()].sort((a, b) => a - b), latest = turnNos[turnNos.length - 1]
+    // A prompt that led to no tool call is a turn too (from the session file); it sits among the others by time.
+    const promptOnly = (data.turns || []).filter((x) => x.term === s.term), own = new Map(promptOnly.map((x) => [x.key, x]))
+    const timeOf = new Map([...byTurn].map(([tn, cs]) => [tn, Math.min(...cs.map((c) => c.t))]))
+    for (const x of promptOnly) { byTurn.set(x.key, []); timeOf.set(x.key, x.t) }
+    const turnNos = [...byTurn.keys()].sort((a, b) => timeOf.get(a) - timeOf.get(b)), latest = turnNos[turnNos.length - 1]
     if (st === 'working') { agent.chip = busy; agent.info.state = busy } else if (st === 'done' && endOf(latest)) { agent.chip = endOf(latest); agent.done = false }
     const context = contextFor(data, s)
     const used = context?.tokens ? short(context.tokens) + (typeof context.pct === 'number' ? ' · ' + Math.round(context.pct) + ' %' : '') : ''
@@ -618,8 +622,8 @@ function build(data) {
       const calls = byTurn.get(tn), tid = `t:${s.key}:${tn}`
       const turnFiles = new Set(calls.flatMap(touched))
       const turnNeeds = tn === latest && isNeeds
-      const prompt = [...new Set(calls.map((c) => data.prompts?.[c.p]).filter(Boolean))].join('\n\n')
-      const turn = mk({ id: tid, kind: 'turn', title: `Turn ${turnNos.indexOf(tn) + 1}`, color: TURN, icon: 'turn', term: s.term, needs: turnNeeds, foldable: true,
+      const prompt = own.has(tn) ? data.prompts?.[own.get(tn).p] ?? '' : [...new Set(calls.map((c) => data.prompts?.[c.p]).filter(Boolean))].join('\n\n')
+      const turn = mk({ id: tid, kind: 'turn', title: `Turn ${turnNos.indexOf(tn) + 1}`, color: TURN, icon: 'turn', term: s.term, needs: turnNeeds, foldable: true, promptKey: own.get(tn)?.key,
         done: !(tn === latest && (st === 'working' || isNeeds)) && !endOf(tn), chip: tn === latest && st === 'working' ? busy : endOf(tn) || '', err: calls.some((c) => c.err),
         sub: `${count(calls.length, 'call')} · ${count(turnFiles.size, 'file')}`, prompt, calls, agent: s.agent, context, info: { turn: turnNos.indexOf(tn) + 1, ...(prompt ? { prompt } : {}), calls: calls.length, files: [...turnFiles] } })
       edges.push({ a: agent, b: turn, tree: true })
@@ -1021,7 +1025,7 @@ const closeOutput = () => { $('outm').hidden = true }
 
 // Double-click on a turn: the whole prompt and everything known about the turn.
 async function openTurn(n) {
-  const calls = n.calls, start = Math.min(...calls.map((c) => c.t)), end = Math.max(...calls.map((c) => c.t + (c.ms ?? 0)))
+  const calls = n.calls, start = calls.length ? Math.min(...calls.map((c) => c.t)) : 0, end = calls.length ? Math.max(...calls.map((c) => c.t + (c.ms ?? 0))) : 0
   const kinds = {}
   for (const c of calls) { const k = kindOf(c); kinds[k] = (kinds[k] || 0) + 1 }
   const failed = calls.filter((c) => c.err).length, subagents = (last.subs || []).filter((x) => calls.some((c) => c.callId === x.parentCallId))
@@ -1030,9 +1034,9 @@ async function openTurn(n) {
     ['Agent', n.agent],
     ['Model', n.context?.model],
     ['Context now', n.context?.tokens ? short(n.context.tokens) + (n.context.size ? ' / ' + short(n.context.size) : '') : ''],
-    ['First call', new Date(start).toLocaleString()],
+    ['First call', calls.length ? new Date(start).toLocaleString() : ''],
     ['First to last call', end > start ? duration(end - start) : ''],
-    ['Calls', calls.length + ' (' + Object.entries(kinds).map(([k, v]) => k + ' ' + v).join(', ') + ')'],
+    ['Calls', calls.length ? calls.length + ' (' + Object.entries(kinds).map(([k, v]) => k + ' ' + v).join(', ') + ')' : 'none: answered from the prompt alone'],
     ['Failed calls', failed || ''],
     ['Subagents', subagents.map((x) => x.description || x.type || 'agent').join(', ')],
     ['Terminal', n.term],
@@ -1040,7 +1044,7 @@ async function openTurn(n) {
   const row = (a, b, c) => '<div><span>' + esc(a) + '</span><b>' + esc(b) + '</b>' + (c ? '<em>' + esc(c) + '</em>' : '') + '</div>'
   $('turnt').textContent = n.title + ' · ' + n.agent
   $('turnfacts').innerHTML = facts.filter((f) => f[1]).map(([k, v]) => '<span>' + k + '</span><b>' + esc(String(v)) + '</b>').join('')
-  $('turncalls').innerHTML = calls.map((c) => row(callTitle(c), callSub(c), [c.run ? 'running' : c.unfinished ? 'no result' : c.err ? 'error' : '', c.ms === undefined ? '' : duration(c.ms)].filter(Boolean).join(' · '))).join('')
+  $('turncalls').innerHTML = calls.map((c) => row(callTitle(c), callSub(c), [c.run ? 'running' : c.unfinished ? 'no result' : c.err ? 'error' : '', c.ms === undefined ? '' : duration(c.ms)].filter(Boolean).join(' · '))).join('') || '<div><span>none</span></div>'
   const status = new Map()
   for (const c of calls) for (const f of touched(c)) {
     const st = kindOf(c) === 'Delete' ? 'deleted' : kindOf(c) === 'Move' ? 'moved' : c.created === true || c.created?.includes?.(f) ? 'created' : c.mode === 'write' ? 'changed' : 'read'
@@ -1055,7 +1059,7 @@ async function openTurn(n) {
   $('turnm').firstElementChild.focus()
   const title = $('turnt').textContent
   try {
-    const r = await api.plugin.request('prompt.read', { ids: calls.map((c) => c.callId).filter(Boolean) })
+    const r = await api.plugin.request('prompt.read', { ids: n.promptKey ? [n.promptKey] : calls.map((c) => c.callId).filter(Boolean) })
     if (r.prompts.length && $('turnt').textContent === title) show(r.prompts.join('\n\n'))
   } catch {}
 }
