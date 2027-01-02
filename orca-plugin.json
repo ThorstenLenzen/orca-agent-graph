@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "agent-file-graph",
   "name": "Agent File Graph",
-  "version": "0.12.3",
+  "version": "0.12.4",
   "description": "Live graph of your agents, their tool calls and the files they read or change. Inspired by the Agent Graph in GitKraken Kepler; tested on Linux and Windows with Claude Code and GitHub Copilot CLI.",
   "license": "MIT",
   "engines": {
@@ -100,8 +100,8 @@
   ],
   "icon": "assets/icon.png",
   "cover": {
-    "path": "assets/cover.jpg",
-    "alt": "Agent File Graph: agents connected to their tool calls and the files they touch"
+    "path": "assets/screenshot-window.png",
+    "alt": "Orca with a source file open and the graph in the right sidebar; one agent is working, another waits for you"
   },
   "screenshots": [
     {
